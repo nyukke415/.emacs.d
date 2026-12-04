@@ -1,0 +1,8 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @f
+# key: @f
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region 'nil))
+# --
+for($1${2:variable} = $3; $2$4; $2$5) {
+    $0
+}

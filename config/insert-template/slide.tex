@@ -1,0 +1,25 @@
+% #!platex %file% && dvipdfmx %file-without-ext%
+% %lastUpdate%
+
+% include ================
+% LSTA テーマと mySlide は自作のスタイルファイル（このリポジトリには入っていない）。
+% LSTA は mySlide で定義したコマンドを使うので、2 つ一緒に読み込む
+\documentclass[dvipdfmx,t]{beamer}
+\usepackage{mySlide}
+\usetheme{LSTA}
+
+% Miscellaneous setting ================
+\title{タイトル}
+\subtitle{サブタイトル}
+\institute{}
+\author{%name%}
+\newcommand{\talkplace}{}
+\init
+
+%  main ================
+\begin{document}
+\makeCover
+\begin{frame}{目的}
+ cursor-position
+\end{frame}
+\end{document}

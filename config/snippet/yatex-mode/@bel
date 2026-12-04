@@ -1,0 +1,8 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @bel
+# key: @bel
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+\begin{flushleft}
+$0
+\end{flushleft}

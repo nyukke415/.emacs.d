@@ -1,0 +1,6 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @sr
+# key: @sr
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+srand((unsigned)time(NULL));$0

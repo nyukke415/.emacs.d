@@ -1,0 +1,6 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @vs
+# key: @vs
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+\vspace{${1:0.2}\linewidth}$0

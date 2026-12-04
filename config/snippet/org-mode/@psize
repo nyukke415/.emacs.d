@@ -1,0 +1,6 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @psize
+# key: @psize
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+#+ATTR_HTML: :width 100

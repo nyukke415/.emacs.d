@@ -1,0 +1,8 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @ber
+# key: @ber
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+\begin{flushright}
+$0
+\end{flushright}

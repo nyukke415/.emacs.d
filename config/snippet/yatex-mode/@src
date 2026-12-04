@@ -1,0 +1,7 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @src
+# key: @src
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+
+\lstinputlisting[caption=${1:caption},label=${2:label}]{${3:file}}

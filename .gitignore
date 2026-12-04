@@ -1,0 +1,17 @@
+.cache
+.recentf-*
+auto-save-list
+bookmarks
+elpa
+eshell
+network-security.data
+recentf
+tramp
+games
+image-dired
+eln-cache
+projects
+transient
+history
+custom.el
+local.el

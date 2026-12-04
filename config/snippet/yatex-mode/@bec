@@ -1,0 +1,8 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @bec
+# key: @bec
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+\begin{center}
+$0
+\end{center}

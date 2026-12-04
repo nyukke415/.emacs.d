@@ -1,0 +1,6 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @ig
+# key: @ig
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+\includegraphics[width = $2]{${3:FileName}}$0

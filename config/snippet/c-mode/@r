@@ -1,0 +1,6 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @r
+# key: @r
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+rand() / (RAND_MAX+1.0);$0

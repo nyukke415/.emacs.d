@@ -1,0 +1,6 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @fs
+# key: @fs
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+\fontsize{$1pt}{$2pt}\selectfont$0

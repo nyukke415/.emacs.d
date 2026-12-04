@@ -1,0 +1,6 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @gsk
+# key: @gsk
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+(global-set-key (kbd "$1") '$2)$0

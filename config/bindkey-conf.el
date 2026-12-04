@@ -1,0 +1,43 @@
+;; ################ 全てのモードで強制的割り当てるキーバインド ################
+(bind-key* "("  'close-selected-region)
+(bind-key* "{"  'close-selected-region)
+(bind-key* "["  'close-selected-region)
+(bind-key* "<"  'close-selected-region)
+(bind-key* "'"  'close-selected-region)
+(bind-key* "\"" 'close-selected-region)
+(bind-key* "M-<return>" 'read-only-mode)
+(bind-key* "C-," 'beginning-of-buffer)
+(bind-key* "C-." 'end-of-buffer)
+
+;; window ################
+(bind-key* [kp-8] 'windmove-up)
+(bind-key* [kp-2] 'windmove-down)
+(bind-key* [kp-6] 'windmove-right)
+(bind-key* [kp-4] 'windmove-left)
+
+(bind-key* "C-z" nil)
+(bind-key* "C-z h" 'windmove-left)
+(bind-key* "C-z j" 'windmove-down)
+(bind-key* "C-z k" 'windmove-up)
+(bind-key* "C-z l" 'windmove-right)
+(bind-key* "C-z DEL" 'windmove-left)
+(bind-key* "C-z C-j" 'windmove-down)
+(bind-key* "C-z C-k" 'windmove-up)
+(bind-key* "C-z C-l" 'windmove-right)
+
+(bind-key* "C-z 0" 'delete-window)
+(bind-key* "C-z 1" 'delete-other-windows)
+(bind-key* "C-z 2" 'split-window-below)
+(bind-key* "C-z 3" 'split-window-right)
+(bind-key* "C-z C-0" 'delete-window)
+(bind-key* "C-z C-1" 'delete-other-windows)
+(bind-key* "C-z C-2" 'split-window-below)
+(bind-key* "C-z C-3" 'split-window-right)
+
+;; my-prefix-key ################
+(bind-key* "C-q" nil)
+(bind-key* "C-q C-e" 'eval-and-replace)
+(bind-key* "C-q C-q" 'quoted-insert)
+(bind-key* "C-q C-t" 'toggle-truncate-lines)
+(bind-key* "C-q C-d" 'downcase-region)
+(bind-key* "C-q C-u" 'upcase-region)

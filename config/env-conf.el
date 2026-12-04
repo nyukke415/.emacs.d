@@ -1,0 +1,57 @@
+;;; -*- lexical-binding: t -*-
+;; 環境ごとに違うもの ################
+;; OS やマシンで変わるパス・コマンド・フォントはここにまとめる。
+;; マシンごとに変えたいときは ~/.emacs.d/local.el に setq で書く（git には入れない。local.el.example を参照）。
+;; local.el はこのファイルより先に読み込むので、defvar の値より local.el の値が優先される。
+
+(defconst my/mac-p (eq system-type 'darwin) "macOS なら t。")
+(defconst my/linux-p (eq system-type 'gnu/linux) "Linux なら t。")
+
+;; 名前とメールアドレス ################
+;; 雛形の %name% / %mail%、org の #+AUTHOR / #+EMAIL などに入る（Emacs の user-full-name / user-mail-address に入れる）
+(defvar my/full-name "Yusuke Nagata" "自分の名前。")
+(defvar my/mail-address "nyukke415@gmail.com" "自分のメールアドレス。")
+(setq user-full-name my/full-name
+      user-mail-address my/mail-address)
+
+;; ファイル・フォルダ
+(defvar my/note-file "~/note.org"
+  "F8 で開くメモのファイル。")
+
+;; 外部コマンド
+(defvar my/open-command
+  (cond (my/mac-p "open")
+        (t "xdg-open"))
+  "ファイルを OS の既定のアプリで開くコマンド（dired の z、PDF の z）。")
+
+(defvar my/file-manager-command
+  (cond (my/mac-p "open")              ; フォルダを渡すと Finder で開く
+        ((executable-find "nautilus") "nautilus")
+        (t "xdg-open"))
+  "フォルダをファイルマネージャーで開くコマンド（dired の E）。")
+
+(defvar my/processing-dir "/opt/processing-3.5.3/"
+  "Processing を入れたフォルダ（processing-java があるところ）。")
+
+;; フォント（入っていれば使い、なければ既定のまま）
+(defvar my/font-family "M+1VM+IPAG circle"
+  "メインのフォント。")
+
+(defun my/open-with-os (file)
+  "FILE を OS の既定のアプリで開く。"
+  (call-process my/open-command nil 0 nil (expand-file-name file))
+  (message "opened %s" file))
+
+;; macOS ################
+(when my/mac-p
+  ;; Dock や Finder から起動した Emacs はシェルの PATH を引き継がないので、ログインシェルから取り込む
+  ;; （npm で ~/.local に入れた pyright・textlint・copilot-language-server を見つけるため）
+  (when (memq window-system '(mac ns))
+    (use-package exec-path-from-shell
+      :ensure t
+      :config
+      (exec-path-from-shell-initialize)))
+  ;; dired の削除はゴミ箱（~/.Trash）へ
+  (setq trash-directory "~/.Trash")
+  ;; macOS の ls は GNU の長いオプションを使えない（dired は ls-lisp を使うので念のため）
+  (setq dired-use-ls-dired nil))

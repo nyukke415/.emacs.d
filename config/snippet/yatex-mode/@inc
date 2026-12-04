@@ -1,0 +1,6 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @inc
+# key: @inc
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+\includegraphics[${1:FigSize}]{${2:File}}

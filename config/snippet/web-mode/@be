@@ -1,0 +1,8 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @be
+# key: @be
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+<${1:div}$2>
+    $0
+</$1>

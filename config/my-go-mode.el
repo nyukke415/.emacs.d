@@ -1,0 +1,6 @@
+(defun my-go-setup ()
+  (setq indent-tabs-mode nil)
+  (setq tab-width 2)
+  (setq c-basic-offset 2)
+  )
+(add-hook 'go-mode-hook 'my-go-setup)

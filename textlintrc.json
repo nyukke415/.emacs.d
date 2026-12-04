@@ -1,0 +1,8 @@
+{
+  "plugins": ["latex2e"],
+  "rules": {
+    "preset-japanese": true,
+    "no-hankaku-kana": true,
+    "no-mixed-zenkaku-and-hankaku-alphabet": true
+  }
+}

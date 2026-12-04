@@ -1,0 +1,15 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @temp
+# key: @temp
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+// last updated:<>
+
+#include <stdio.h>
+
+int main(void)
+{
+    $0
+
+    return 0;
+}

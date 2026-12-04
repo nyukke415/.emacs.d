@@ -1,0 +1,16 @@
+;; マシンごとの設定の例。~/.emacs.d/local.el にコピーして書き換える（local.el は git に入れない）
+;; 書かなかったものは config/env-conf.el の値になる
+
+;; 名前とメールアドレス（雛形の %name% / %mail%、org の #+AUTHOR / #+EMAIL などに入る）
+;; (setq my/full-name "Your Name")
+;; (setq my/mail-address "you@example.com")
+
+;; (setq my/note-file "~/Documents/note.org")
+;; (setq my/font-family "Ricty Diminished")
+;; (setq my/processing-dir "/Applications/Processing.app/Contents/Java/")
+
+;; macOS で Command を Meta にする場合
+;; (setq mac-command-modifier 'meta
+;;       mac-option-modifier 'super
+;;       ns-command-modifier 'meta
+;;       ns-alternate-modifier 'super)

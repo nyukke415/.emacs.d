@@ -1,0 +1,6 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @link
+# key: @link
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+  #+HTML: <a href="./$1">ダウンロード</a>$0

@@ -1,0 +1,8 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @bem
+# key: @bem
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+\begin{minipage}{${1:0.5}\linewidth}
+$0
+\end{minipage}

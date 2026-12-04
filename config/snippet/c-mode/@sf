@@ -1,0 +1,6 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @sf
+# key: @sf
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+scanf("$1", $2);$0

@@ -1,0 +1,10 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @wfig
+# key: @wfig
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+\begin{wrapfigure}[10]{r}[0mm]{$1}
+ \includegraphics*[width = ${1:}]{${2:filename}}
+ \caption{$3}
+\end{wrapfigure}
+$0

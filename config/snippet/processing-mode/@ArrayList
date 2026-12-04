@@ -1,0 +1,5 @@
+# -*- mode: snippet -*-
+# name: @arrayList
+# key: @arrayList
+# --
+ArrayList<${1:String}> ${2:arraylist} = new ArrayList<$1>();

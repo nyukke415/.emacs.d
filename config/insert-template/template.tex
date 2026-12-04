@@ -1,0 +1,26 @@
+%#! platex %file% && dvipdfmx %file-without-ext%
+% %lastUpdate%
+
+% include ################
+\documentclass[a4j,dvipdfmx,11pt]{jsarticle}
+% \documentclass[a4j, landscape, twocolumn]{jarticle} % dvipdfmx -l
+\usepackage[dvipdfmx]{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{fancyhdr}
+\usepackage[dvipdfmx]{hyperref}
+\usepackage{pxjahyper}
+
+% Miscellaneous setting ################
+\usepackage[top=35truemm,bottom=30truemm,left=25truemm,right=25truemm]{geometry}
+\pagestyle{fancy}
+% \title{}
+% \subtitle{}
+\rhead{}
+\cfoot{\thepage/\pageref{lastp}}
+\renewcommand{\headrulewidth}{0pt}
+
+% main ################
+\begin{document}
+cursor-position
+\label{lastp}
+\end{document}

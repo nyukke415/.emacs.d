@@ -1,0 +1,6 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @hs
+# key: @hs
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+\hspace{${1:0.2}\linewidth}$0

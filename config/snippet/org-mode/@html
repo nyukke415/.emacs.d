@@ -1,0 +1,11 @@
+# -*- mode: snippet; require-final-newline: nil -*-
+# name: @html
+# key: @html
+# expand-env: ((yas/indent-line 'fixed) (yas/wrap-around-region
+# --
+#+TITLE: $1
+#+AUTHOR: `user-full-name`
+#+EMAIL: `user-mail-address`
+#+HTML_HEAD: <link rel="stylesheet" type="text/css" href="./style.css" />
+#+OPTIONS: timestamp:nil LaTeX:t author:t \n:t
+$0

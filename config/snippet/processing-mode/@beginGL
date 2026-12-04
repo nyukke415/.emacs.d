@@ -1,0 +1,7 @@
+# -*- mode: snippet -*-
+# name: @beginGL
+# key: @beginGL
+# --
+pgl.beginGL();
+$1
+pgl.endGL();

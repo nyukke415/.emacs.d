@@ -1,0 +1,5 @@
+# -*- mode: snippet -*-
+# name: @bezierDetail
+# key: @bezierDetail
+# --
+bezierDetail(${1:detail});
