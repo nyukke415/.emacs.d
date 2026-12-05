@@ -96,11 +96,11 @@
       (setq i (1+ i)))))
 
 (add-hook 'my-dired-mode-hook
-          '(lambda ()
+          (lambda ()
              (my-dired-isearch-define-key "abcdefghijklmnopqrstuvwxyz0123456789_.-+~#")
              ))
 (add-hook 'dired-mode-hook
-          '(lambda ()
+          (lambda ()
              (define-key dired-mode-map ":" (function my-dired-mode))
              ))
 
@@ -166,8 +166,8 @@
     ()
   (setq my-dired-mode-map (make-sparse-keymap))
   (define-key my-dired-mode-map ":" (function my-dired-mode))
-  (define-key my-dired-mode-map [return] '(lambda() (interactive) (dired-open-in-accordance-with-situation) (my-dired-mode)))
-  (define-key my-dired-mode-map "^" '(lambda() (interactive) (dired-up-directory) (my-dired-mode)))
+  (define-key my-dired-mode-map [return] (lambda() (interactive) (dired-open-in-accordance-with-situation) (my-dired-mode)))
+  (define-key my-dired-mode-map "^" (lambda() (interactive) (dired-up-directory) (my-dired-mode)))
   (define-key my-dired-mode-map "[" 'dired-maybe-insert-subdir)
   (define-key my-dired-mode-map "$" 'dired-hide-subdir)
   (define-key my-dired-mode-map "\M-$" 'dired-hide-all)

@@ -1,5 +1,5 @@
 ;; 今のファイルを OS の既定のアプリで開く（mac は open、Linux は xdg-open）
-(defun current-buffer-linuxstart()
+(defun my/open-current-file-with-os ()
   (interactive)
   (my/open-with-os (buffer-file-name)))
 
@@ -20,7 +20,7 @@
              ("w". pdf-view-fit-width-to-window)
              ("h". pdf-view-fit-height-to-window)
              ("C-0". pdf-view-fit-page-to-window)
-             ("z" . current-buffer-linuxstart)
+             ("z" . my/open-current-file-with-os)
              )
   )
 

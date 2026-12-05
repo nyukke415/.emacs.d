@@ -22,15 +22,13 @@
   (windmove-up)
   )
 
-(eval-after-load 'yatex
-  '(progn
-     (define-key YaTeX-mode-map (kbd "$")
-       (lambda() (interactive) (self-insert-command 1)))
-     (define-key YaTeX-mode-map (kbd "&")
-       (lambda() (interactive) (self-insert-command 1)))
-     (define-key YaTeX-mode-map (kbd "C-c C-k") 'my-YaTeX-kill-typeset-process)
-     (define-key YaTeX-mode-map (kbd "C-c C-c") 'YaTeX-typeset-menu)
-     ))
+(with-eval-after-load 'yatex
+  (define-key YaTeX-mode-map (kbd "$")
+	      (lambda() (interactive) (self-insert-command 1)))
+  (define-key YaTeX-mode-map (kbd "&")
+	      (lambda() (interactive) (self-insert-command 1)))
+  (define-key YaTeX-mode-map (kbd "C-c C-k") 'my-YaTeX-kill-typeset-process)
+  (define-key YaTeX-mode-map (kbd "C-c C-c") 'YaTeX-typeset-menu))
 
 
 ;; インデント（YaTeX に入っているものを使う。1 段の幅は YaTeX-environment-indent、既定は 1 文字）
@@ -41,7 +39,5 @@
       (indent-region (region-beginning) (region-end))
     (YaTeX-indent-line)))
 
-(eval-after-load 'yatex
-  '(progn
-     (define-key YaTeX-mode-map (kbd "C-i") 'my-yatex-indent-command)
-     ))
+(with-eval-after-load 'yatex
+  (define-key YaTeX-mode-map (kbd "C-i") 'my-yatex-indent-command))

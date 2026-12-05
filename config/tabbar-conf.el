@@ -11,12 +11,13 @@
 
 ;; Add a buffer modification state indicator in the tab label, and place a
 ;; space around the label to make it looks less crowd.
-(defadvice tabbar-buffer-tab-label (after fixup_tab_label_space_and_flag activate)
-  (setq ad-return-value
-        (if (and (buffer-modified-p (tabbar-tab-value tab))
-                 (buffer-file-name (tabbar-tab-value tab)))
-            (concat " + " (concat ad-return-value " "))
-          (concat " " (concat ad-return-value " ")))))
+(defun my-tabbar-buffer-tab-label (orig tab)
+  (let ((label (funcall orig tab)))
+    (if (and (buffer-modified-p (tabbar-tab-value tab))
+             (buffer-file-name (tabbar-tab-value tab)))
+        (concat " + " label " ")
+      (concat " " label " "))))
+(advice-add 'tabbar-buffer-tab-label :around #'my-tabbar-buffer-tab-label)
 
 ;; 外観変更
 (set-face-attribute
@@ -158,7 +159,7 @@ mouse-3: delete other windows"
 
 ;; key : #<buffer>
 ;; value : group-name
-(setq tabbar-groups-hash (make-hash-table :test 'equal))
+(defvar tabbar-groups-hash (make-hash-table :test 'equal))
 
 (defun tabbar-init-groups-name ()
   (interactive)
@@ -184,17 +185,14 @@ mouse-3: delete other windows"
 ;; この関数の戻り値を並び替えることで
 ;; モードラインに表示されるグループの順序を変更できる
 (defun tabbar-get-all-group-name ()
-  (setq glist (sort
-   (mapcar (lambda(elm)
-             (format "%s" (cdr elm))
-             ) (symbol-value (tabbar-get-tabsets-tabset)))
-   'string<))                 ; sort in descending order
-  ;; move Main to the furthest on the left
-  (if (member tabbar-default-group-name glist)
-      (append (cons tabbar-default-group-name ())
-              (remove tabbar-default-group-name glist) )
-    glist)
-  )
+  (let ((glist (sort (mapcar (lambda (elm) (format "%s" (cdr elm)))
+                             (symbol-value (tabbar-get-tabsets-tabset)))
+                     'string<)))
+    ;; move Main to the furthest on the left
+    (if (member tabbar-default-group-name glist)
+        (cons tabbar-default-group-name
+              (remove tabbar-default-group-name glist))
+      glist)))
 (defun tabbar-get-all-tabs()
   (mapcar (lambda(g)
             (symbol-value (tabbar-get-tabset g))
@@ -212,10 +210,10 @@ mouse-3: delete other windows"
   )
 
 (defun tabbar-switch-to-group (name)
-  (save-window-configuration)
   (interactive
    (list (completing-read "group name : "
                           (tabbar-get-all-group-name))))
+  (save-window-configuration)
   (switch-to-buffer (cl-find-if (lambda (buff)
                                (equal name (tabbar-get-group-name buff)))
                              (buffer-list)))
@@ -228,23 +226,21 @@ mouse-3: delete other windows"
 
 (defun tabbar-next-group()
   (interactive)
-  (setq idx (+ (cl-position
-                (tabbar-get-group-name (current-buffer))
-                (tabbar-get-all-group-name) :test 'equal) 1))
-  (if (not (< idx (length (tabbar-get-all-group-name))))
-      (setq idx 0))
-  (tabbar-switch-to-group (nth idx (tabbar-get-all-group-name)))
-  )
+  (let* ((groups (tabbar-get-all-group-name))
+         (idx (1+ (cl-position (tabbar-get-group-name (current-buffer))
+                               groups :test 'equal))))
+    (if (not (< idx (length groups)))
+        (setq idx 0))
+    (tabbar-switch-to-group (nth idx groups))))
 
 (defun tabbar-previous-group()
   (interactive)
-  (setq idx (- (cl-position
-                (tabbar-get-group-name (current-buffer))
-                (tabbar-get-all-group-name) :test 'equal) 1))
-  (if (< idx 0)
-      (setq idx (- (length (tabbar-get-all-group-name)) 1)))
-  (tabbar-switch-to-group (nth idx (tabbar-get-all-group-name)))
-  )
+  (let* ((groups (tabbar-get-all-group-name))
+         (idx (1- (cl-position (tabbar-get-group-name (current-buffer))
+                               groups :test 'equal))))
+    (if (< idx 0)
+        (setq idx (1- (length groups))))
+    (tabbar-switch-to-group (nth idx groups))))
 
 (defun tabbar-kill-group (name)
   (interactive
@@ -275,14 +271,13 @@ mouse-3: delete other windows"
 ;; window config 自動適応に対応 ################
 (defun my-kill-this-buffer()
   (interactive)
-  (setq flag (eq (tabbar-get-group-name (current-buffer)) (tabbar-get-group-name (other-buffer (current-buffer)))))
-  (kill-this-buffer)
-  (sit-for 0.01)      ; 同期待ち（ツールバーに反映されない問題を回避）
-  (tabbar-display-update)
-  (if (not flag)                 ;モードが変わっていれば分割設定を復元
-      (apply-window-configuration (current-buffer))
-    )
-  )
+  (let ((same-group (eq (tabbar-get-group-name (current-buffer))
+                        (tabbar-get-group-name (other-buffer (current-buffer))))))
+    (kill-this-buffer)
+    (sit-for 0.01)      ; 同期待ち（ツールバーに反映されない問題を回避）
+    (tabbar-display-update)
+    (if (not same-group)                 ;グループが変わっていれば分割設定を復元
+        (apply-window-configuration (current-buffer)))))
 
 ;; タブの復元機能 ################
 (defvar my-killed-file-name-list nil)

@@ -92,10 +92,9 @@
 (load "shell-pop-conf")
 (load "smart-compile-conf")
 (load "smartrep-conf")
-(eval-after-load 'smartrep
-  '(progn
-     (load "expand-region-conf")
-     (load "multiple-cursors-conf")))
+(with-eval-after-load 'smartrep
+  (load "expand-region-conf")
+  (load "multiple-cursors-conf"))
 (load "highlight-parentheses-conf")
 (load "rainbow-delimiters-conf")
 (load "diminish-conf")                  ; できるだけ後で読み込む

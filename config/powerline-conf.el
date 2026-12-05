@@ -20,19 +20,12 @@
   )
 
 (defun tabbar-mode-line-groups ()
-  (mapconcat (lambda (elm)
-               (setq ctab (tabbar-current-tabset t))
-               (if (string= ctab elm)
-                   (concat "[" elm "]")
-                 elm))
-             (tabbar-get-all-group-name) " ")
-  )
-
-;; my-color ################
-(setq bg1 "#5c4c79")                    ; purple
-(setq fg1 "#acabad")
-(setq bg2 "#212125")                    ; black
-(setq fg2 "#b1b1b1")
+  (let ((ctab (tabbar-current-tabset t)))
+    (mapconcat (lambda (elm)
+                 (if (string= ctab elm)
+                     (concat "[" elm "]")
+                   elm))
+               (tabbar-get-all-group-name) " ")))
 
 ;; powerline setting ################
 ;; buffer name
@@ -101,23 +94,28 @@
                              (powerline-fill face5 (powerline-width rhs))
                              (powerline-render rhs)))))))
 
-;; face1, face2
-(make/set-face 'active-bar1 fg1 bg1 'bold)
-(make/set-face 'inactive-bar1 fg2 bg2 'bold)
-(make/set-face 'active-arrow1 bg1 bg2 'bold)
-(make/set-face 'inactive-arrow1 bg2 bg2 'bold)
+;; my-color ################
+(let ((bg1 "#5c4c79")                   ; purple
+      (fg1 "#acabad")
+      (bg2 "#212125")                   ; black
+      (fg2 "#b1b1b1"))
+  ;; face1, face2
+  (make/set-face 'active-bar1 fg1 bg1 'bold)
+  (make/set-face 'inactive-bar1 fg2 bg2 'bold)
+  (make/set-face 'active-arrow1 bg1 bg2 'bold)
+  (make/set-face 'inactive-arrow1 bg2 bg2 'bold)
 
-;; face3, face4
-(make/set-face 'active-bar2 fg2 bg2 'normal)
-(make/set-face 'inactive-bar2 fg2 bg2 'normal)
-(make/set-face 'active-arrow2 bg2 bg1 'normal)
-(make/set-face 'inactive-arrow2 bg1 bg2 'normal)
+  ;; face3, face4
+  (make/set-face 'active-bar2 fg2 bg2 'normal)
+  (make/set-face 'inactive-bar2 fg2 bg2 'normal)
+  (make/set-face 'active-arrow2 bg2 bg1 'normal)
+  (make/set-face 'inactive-arrow2 bg1 bg2 'normal)
 
-;; face5, face6
-(make/set-face 'active-bar3 fg1 bg1 'normal)
-(make/set-face 'inactive-bar3 fg2 bg2 'normal)
-(make/set-face 'active-arrow3 bg1 bg2 'normal)
-(make/set-face 'inactive-arrow3 bg2 bg2 'normal)
+  ;; face5, face6
+  (make/set-face 'active-bar3 fg1 bg1 'normal)
+  (make/set-face 'inactive-bar3 fg2 bg2 'normal)
+  (make/set-face 'active-arrow3 bg1 bg2 'normal)
+  (make/set-face 'inactive-arrow3 bg2 bg2 'normal))
 
 ;; set powerline
 (powerline-my-theme)

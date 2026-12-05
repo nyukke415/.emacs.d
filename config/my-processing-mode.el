@@ -8,7 +8,5 @@
 
 
 
-(eval-after-load 'processing-mode
-'(progn
-(define-key processing-mode-map (kbd "C-c C-c") 'processing-sketch-run)
-))
+(with-eval-after-load 'processing-mode
+  (define-key processing-mode-map (kbd "C-c C-c") 'processing-sketch-run))

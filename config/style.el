@@ -13,8 +13,7 @@
   (set-face-attribute 'default nil :family my/font-family :height 105))
 
 ;; title-bar
-(setq my-title-format (format "%%f - Emacs@%s" (system-name)))
-(setq frame-title-format my-title-format)
+(setq frame-title-format (format "%%f - Emacs@%s" (system-name)))
 
 ;; スクロールバーを消す
 (toggle-scroll-bar nil)
@@ -48,17 +47,10 @@
 (setq-default indicate-empty-lines t)
 
 ;; frame ################
-(setq my-frame-settings
-      `((right-fringe . 8) (left-fringe . 8)
-        (locate)
-        (alpha . (100 100 nil nil));;通常, 非アクティブ, 移動中, サイズ変更中
-        ))
-
-(setq my-frame-settings
-      (append '((width . 80))
-              my-frame-settings))
-
-(setq default-frame-alist my-frame-settings)
+(setq default-frame-alist
+      '((width . 80)
+        (right-fringe . 8) (left-fringe . 8)
+        (alpha . (100 100 nil nil))))   ; 通常, 非アクティブ, 移動中, サイズ変更中
 
 ;; color ################
 (set-face-attribute 'font-lock-comment-face nil

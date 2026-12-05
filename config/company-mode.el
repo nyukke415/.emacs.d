@@ -43,7 +43,7 @@
   (when (> (length candidate) 0)
     (setq candidate (substring-no-properties candidate))
     (if (eq (company-call-backend 'ignore-case) 'keep-prefix)
-        (insert (company-strip-prefix candidate))
+        (insert (company-strip-prefix candidate company-prefix))
       (if (equal company-prefix candidate)
           (company-select-next)
         (delete-region (- (point) (length company-prefix)) (point))
@@ -51,23 +51,17 @@
       )))
 
 
-(defun my-init-company()
-  (interactive)
-  ;; key-binding ################
-  ;; C-n, C-pで補完候補を次/前の候補を選択
-  (define-key company-active-map (kbd "C-n") 'company-select-next)
-  (define-key company-active-map (kbd "C-p") 'company-select-previous)
-  (define-key company-search-map (kbd "C-n") 'company-select-next)
-  ;; (define-key company-search-map (kbd "C-i") 'company-select-next)
-  (define-key company-search-map (kbd "C-p") 'company-select-previous)
-  ;; C-sで絞り込む
-  (define-key company-active-map (kbd "C-s") 'company-filter-candidates)
-  ;; TABで候補を設定
-  (define-key company-active-map (kbd "C-i") 'company-complete-common2)
-  ;; 各種メジャーモードでも M-o で company-modeの補完を使う
-  (define-key company-active-map (kbd "M-o") 'company-complete)
-  (global-set-key (kbd "M-o") 'company-complete)
-  )
-
-(add-hook 'company-mode-hook 'my-init-company)
-(add-hook 'lisp-interaction-mode-hook 'my-init-company)
+;; key-binding ################
+;; C-n, C-pで補完候補を次/前の候補を選択
+(define-key company-active-map (kbd "C-n") 'company-select-next)
+(define-key company-active-map (kbd "C-p") 'company-select-previous)
+(define-key company-search-map (kbd "C-n") 'company-select-next)
+;; (define-key company-search-map (kbd "C-i") 'company-select-next)
+(define-key company-search-map (kbd "C-p") 'company-select-previous)
+;; C-sで絞り込む
+(define-key company-active-map (kbd "C-s") 'company-filter-candidates)
+;; TABで候補を設定
+(define-key company-active-map (kbd "C-i") 'company-complete-common2)
+;; 各種メジャーモードでも M-o で company-modeの補完を使う
+(define-key company-active-map (kbd "M-o") 'company-complete)
+(global-set-key (kbd "M-o") 'company-complete)

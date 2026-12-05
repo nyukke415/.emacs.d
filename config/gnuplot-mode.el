@@ -8,8 +8,5 @@
   (eshell-command (concat "gnuplot " (buffer-name)))
   )
 
-(eval-after-load 'gnuplot
-  '(progn
-     (define-key gnuplot-mode-map (kbd "C-c C-c") 'gp)
-     )
-  )
+(with-eval-after-load 'gnuplot
+  (define-key gnuplot-mode-map (kbd "C-c C-c") 'gp))

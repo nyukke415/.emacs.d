@@ -15,21 +15,23 @@
     (next-logical-line arg try-vscroll)))
 
 (defun mc/previous-logical-line (&optional arg try-vscroll)
-
+  (interactive "^p\np")
   (if (mc/last-command-check)
       (let ((last-command 'previous-line))
         (previous-logical-line arg try-vscroll))
     (previous-logical-line arg try-vscroll)))
 
-(defadvice mc/mark-next-like-this (around ad-first-mc/mark-next-like-this first activate)
+;; mc/mark-next-like-this には 2 つ付ける（外側: 直前が mc の操作なら next-line 扱い、
+;; 内側: 範囲がなく引数が負なら最後の偽カーソルを消す）
+(defun my-mc/mark-next-keep-column (orig &rest args)
   (if (mc/last-command-check)
       (let ((last-command 'next-line))
-        ad-do-it)
-    ad-do-it))
+        (apply orig args))
+    (apply orig args)))
 
-(defadvice mc/mark-next-like-this (around ad-last-mc/mark-next-like-this last activate)
+(defun my-mc/mark-next-unmark-on-negative (orig arg)
   (if (region-active-p)
-      ad-do-it
+      (funcall orig arg)
     (if (< arg 0)
         (let ((cursor (car (mc/all-fake-cursors))))
           (if cursor
@@ -38,12 +40,19 @@
                 (mc/remove-fake-cursor cursor))
             (error "No cursors to be unmarked"))
           (mc/maybe-multiple-cursors-mode))
-      ad-do-it)))
+      (funcall orig arg))))
 
-(defadvice mc/skip-to-next-like-this (around ad-mc/skip-to-next-like-this activate)
+(advice-add 'mc/mark-next-like-this :around #'my-mc/mark-next-keep-column
+            '((depth . -100)))
+(advice-add 'mc/mark-next-like-this :around #'my-mc/mark-next-unmark-on-negative
+            '((depth . 100)))
+
+;; 範囲がなければ、スキップの代わりに次の行へ
+(defun my-mc/skip-to-next-or-next-line (orig &rest args)
   (if (region-active-p)
-      ad-do-it
+      (apply orig args)
     (mc/next-logical-line)))
+(advice-add 'mc/skip-to-next-like-this :around #'my-mc/skip-to-next-or-next-line)
 
 ;; insert specific serial number
 (defvar my/mc/insert-numbers-hist nil)

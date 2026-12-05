@@ -53,18 +53,17 @@
   (interactive)
   (save-excursion
     (goto-char 0)
-    (setq text (buffer-substring-no-properties (point-at-bol) (point-at-eol)))
-    (if (string= (substring comment-start 0 1) "#")
-        (if (string-match (concat "#!.*" comment-end) text)
+    (let ((text (buffer-substring-no-properties (pos-bol) (pos-eol))))
+      (if (string= (substring comment-start 0 1) "#")
+          (if (string-match (concat "#!.*" comment-end) text)
+              (setq compile-command
+                    (substring text (length "#!")
+                               (- (length text) (length comment-end)))))
+        ;; comment-start の1文字目が # でない場合
+        (if (string-match (concat comment-start "#!.*" comment-end) text)
             (setq compile-command
-                  (substring text (length "#!")
-                             (- (length text) (length comment-end)))))
-      ;; comment-start の1文字目が # でない場合
-      (if (string-match (concat comment-start "#!.*" comment-end) text)
-          (setq compile-command
-                (substring text (length (concat comment-start "#!"))
-                           (- (length text) (length comment-end)))))
-      )))
+                  (substring text (length (concat comment-start "#!"))
+                             (- (length text) (length comment-end)))))))))
 
 (defun my-smart-compile()
   (interactive)

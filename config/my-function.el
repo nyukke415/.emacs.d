@@ -39,7 +39,7 @@
   (interactive)
   (if (region-active-p)
       (goto-char (+ (region-beginning) (/ (- (region-end) (region-beginning)) 2)))
-    (goto-char (/ (+ ((lambda () (back-to-indentation) (point))) (point-at-eol)) 2))
+    (goto-char (/ (+ (progn (back-to-indentation) (point)) (pos-eol)) 2))
     ))
 
 (defun aiueo()

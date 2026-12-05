@@ -21,8 +21,7 @@
 ;;     (insert "#"))
 ;;   )
 
-(eval-after-load 'ruby-mode
-  '(progn
+(with-eval-after-load 'ruby-mode
   (define-key ruby-mode-map (kbd "C-c C-c") 'rb)
   ;; (define-key ruby-mode-map (kbd "#") ' my-enclose-a-region-with-sharp-and-curl)
-))
+  )

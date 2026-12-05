@@ -7,7 +7,7 @@
 (setq dired-recursive-copies 'always)
 (setq dired-recursive-deletes 'always)
 
-(defun dired-exec-nautilus ()
+(defun my/dired-open-file-manager ()
   "今のフォルダをファイルマネージャーで開く（コマンドは env-conf.el の my/file-manager-command）。"
   (interactive)
   (call-process my/file-manager-command nil 0 nil (dired-current-directory)))
@@ -28,7 +28,7 @@
 (setq dired-listing-switches "-hAlGFL") ; グループ表示なし
 
 ;; OSで直接開くための設定（mac は open、Linux は xdg-open）
-(defun uenox-dired-linuxstart ()
+(defun my/dired-open-with-os ()
   (interactive)
   (when (eq major-mode 'dired-mode)
     (my/open-with-os (dired-get-filename))))
@@ -57,23 +57,24 @@
 ;; バッファを作成したい時にはoやC-u ^を利用する
 (defvar my-dired-before-buffer nil)
 (defvar my-dired-before-group nil)      ; for tabbar
-(defadvice dired-advertised-find-file (before kill-dired-buffer activate)
+(defun my-dired-remember-buffer (&rest _)
   (setq my-dired-before-buffer (current-buffer)))
-
-(defadvice dired-advertised-find-file (after kill-dired-buffer-after activate)
+(defun my-dired-kill-before-buffer (&rest _)
   (if (eq major-mode 'dired-mode)
       (kill-buffer my-dired-before-buffer)))
+(advice-add 'dired-advertised-find-file :before #'my-dired-remember-buffer)
+(advice-add 'dired-advertised-find-file :after #'my-dired-kill-before-buffer)
 
-(defadvice dired-up-directory (before kill-up-dired-buffer activate)
+(defun my-dired-remember-buffer-and-group (&rest _)
   (setq my-dired-before-buffer (current-buffer))
-  (setq my-dired-before-group (tabbar-get-group-name my-dired-before-buffer))
-  )
-
-(defadvice dired-up-directory (after kill-up-dired-buffer-after activate)
+  (setq my-dired-before-group (tabbar-get-group-name my-dired-before-buffer)))
+(defun my-dired-kill-before-buffer-keep-group (&rest _)
   (if (eq major-mode 'dired-mode)
       (progn
         (kill-buffer my-dired-before-buffer)
         (tabbar-change-group my-dired-before-group))))
+(advice-add 'dired-up-directory :before #'my-dired-remember-buffer-and-group)
+(advice-add 'dired-up-directory :after #'my-dired-kill-before-buffer-keep-group)
 
 ;; dired-details
 (load "elisp/dired-details")
@@ -81,11 +82,12 @@
 (setq dired-details-hidden-string "")
 (setq dired-details-hide-link-targets nil)
 
-(defadvice find-dired-sentinel (after dired-details (proc state) activate)
+(defun my-find-dired-details (proc _state)
   "find-diredでもdired-detailsを使えるようにする"
   (ignore-errors
     (with-current-buffer (process-buffer proc)
       (dired-details-activate))))
+(advice-add 'find-dired-sentinel :after #'my-find-dired-details)
 
 ;; diredバッファでC-sした時にファイル名だけにマッチするように
 (setq dired-isearch-filenames t)
@@ -94,26 +96,22 @@
 
 ;; diredでファイルを一括で開く
 ;; diredでマークをつけたファイルを開く
-(eval-after-load 'dired
-  '(progn
-     (define-key dired-mode-map (kbd "F") 'my-dired-find-marked-files)
-     (defun my-dired-find-marked-files (&optional arg)
-       "Open each of the marked files, or the file under the point, or when prefix arg, the next N files "
-       (interactive "P")
-       (let* ((fn-list (dired-get-marked-files nil arg)))
-         (mapc 'find-file fn-list))))
-)
+(with-eval-after-load 'dired
+  (define-key dired-mode-map (kbd "F") 'my-dired-find-marked-files)
+  (defun my-dired-find-marked-files (&optional arg)
+    "Open each of the marked files, or the file under the point, or when prefix arg, the next N files "
+    (interactive "P")
+    (let* ((fn-list (dired-get-marked-files nil arg)))
+      (mapc 'find-file fn-list))))
 
 ;; diredでマークをつけたファイルをviewモードで開く
-(eval-after-load 'dired
-  '(progn
-     (define-key dired-mode-map (kbd "V") 'my-dired-view-marked-files)
-     (defun my-dired-view-marked-files (&optional arg)
-       "Open each of the marked files, or the file under the point, or when prefix arg, the next N files "
-       (interactive "P")
-       (let* ((fn-list (dired-get-marked-files nil arg)))
-         (mapc 'view-file fn-list))))
-  )
+(with-eval-after-load 'dired
+  (define-key dired-mode-map (kbd "V") 'my-dired-view-marked-files)
+  (defun my-dired-view-marked-files (&optional arg)
+    "Open each of the marked files, or the file under the point, or when prefix arg, the next N files "
+    (interactive "P")
+    (let* ((fn-list (dired-get-marked-files nil arg)))
+      (mapc 'view-file fn-list))))
 
 ;;; dired を使って、一気にファイルの coding system (漢字) を変換する
 ;; m でマークして T で一括変換
@@ -130,7 +128,7 @@
         failure)
     (condition-case err
         (with-temp-buffer
-          (insert-file file)
+          (insert-file-contents file)
           (write-region (point-min) (point-max) file))
       (error (setq failure err)))
     (if (not failure)
@@ -177,9 +175,9 @@
                     (setq get-next (string-match (car pair) dired-actual-switches)))
                   (car sort-type-alist)))))
       (setq dired-actual-switches
-            (concat "-l" (dired-replace-in-string (concat "[l" options "-]")
-                                                  ""
-                                                  dired-actual-switches)
+            (concat "-l" (replace-regexp-in-string (concat "[l" options "-]")
+                                                   ""
+                                                   dired-actual-switches)
                     (car opt-desc-pair)))
       (setq mode-name
             (concat "Dired by " (cdr opt-desc-pair)))
@@ -197,15 +195,13 @@
     (dired-various-sort-change dired-various-sort-type)))
 
 ;; key-binding ################
-(eval-after-load 'dired
-    '(progn
+(with-eval-after-load 'dired
   (define-key dired-mode-map (kbd "a") 'dired-find-file)
   (define-key dired-mode-map (kbd "e") 'dired-open-in-accordance-with-situation)
   (define-key dired-mode-map (kbd "o") 'dired-up-directory)
   (define-key dired-mode-map (kbd "r") 'wdired-change-to-wdired-mode)
-  (define-key dired-mode-map (kbd "z") 'uenox-dired-linuxstart)
-  (define-key dired-mode-map (kbd "E") 'dired-exec-nautilus)
+  (define-key dired-mode-map (kbd "z") 'my/dired-open-with-os)
+  (define-key dired-mode-map (kbd "E") 'my/dired-open-file-manager)
   (define-key dired-mode-map (kbd "T") 'dired-do-convert-coding-system)
   (define-key dired-mode-map "s" 'dired-various-sort-change-or-edit)
   (define-key dired-mode-map (kbd "RET") 'dired-open-in-accordance-with-situation))
-)

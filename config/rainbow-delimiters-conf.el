@@ -15,21 +15,7 @@
                     :weight 'bold
                     )
 
-(set-face-attribute 'rainbow-delimiters-depth-1-face nil
-                    :inherit 'rainbow-delimiters-base-face)
-(set-face-attribute 'rainbow-delimiters-depth-2-face nil
-                    :inherit 'rainbow-delimiters-base-face)
-(set-face-attribute 'rainbow-delimiters-depth-3-face nil
-                    :inherit 'rainbow-delimiters-base-face)
-(set-face-attribute 'rainbow-delimiters-depth-4-face nil
-                    :inherit 'rainbow-delimiters-base-face)
-(set-face-attribute 'rainbow-delimiters-depth-5-face nil
-                    :inherit 'rainbow-delimiters-base-face)
-(set-face-attribute 'rainbow-delimiters-depth-6-face nil
-                    :inherit 'rainbow-delimiters-base-face)
-(set-face-attribute 'rainbow-delimiters-depth-7-face nil
-                    :inherit 'rainbow-delimiters-base-face)
-(set-face-attribute 'rainbow-delimiters-depth-8-face nil
-                    :inherit 'rainbow-delimiters-base-face)
-(set-face-attribute 'rainbow-delimiters-depth-9-face nil
-                    :inherit 'rainbow-delimiters-base-face)
+;; 深さ 1〜9 の括弧はすべて base-face（太字）にそろえる
+(dotimes (i 9)
+  (set-face-attribute (intern (format "rainbow-delimiters-depth-%d-face" (1+ i))) nil
+                      :inherit 'rainbow-delimiters-base-face))
