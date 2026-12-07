@@ -45,6 +45,8 @@
 ;; macOS ################
 (when my/mac-p
   ;; Mac のファイル名（濁点が分かれた形式）を普通の文字として扱う
+  ;; utf-8-hfs は ucs-normalize で定義される（Emacs によっては最初から読み込まれていない）
+  (require 'ucs-normalize)
   (set-file-name-coding-system 'utf-8-hfs)
   ;; Finder などから開いたファイルを新しいフレームでなく今のフレームで開く
   (setq ns-pop-up-frames nil)
