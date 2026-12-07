@@ -311,9 +311,6 @@
   (define-key eat-semi-char-mode-map (kbd "C-z C-c") #'my/claude-copy-mode-enter)
   (define-key eat-semi-char-mode-map (kbd "C-z C-y") #'eat-yank))
 
-;; Claude がファイルを書き換えたら、開いているバッファも読み直す（未保存の変更があるバッファはそのまま）
-(global-auto-revert-mode 1)
-
 (defun my/claude-no-hl-line ()
   (setq-local global-hl-line-mode nil)
   (when (fboundp 'global-hl-line-unhighlight)

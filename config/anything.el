@@ -6,6 +6,8 @@
 (auto-image-file-mode t)
 (setq org-startup-with-inline-images t)
 (cd "~/")
+;; ほかのプログラム（Claude など）がファイルを書き換えたら、開いているバッファも読み直す（未保存の変更があるバッファはそのまま）
+(global-auto-revert-mode 1)
 
 
 ;; 拡張子のモード設定

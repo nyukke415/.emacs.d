@@ -44,6 +44,9 @@
     pdf-tools
     ))
 
+;; which-key は Emacs 30 から標準で入っている。29 以前では MELPA から入れる
+(when (< emacs-major-version 30)
+  (add-to-list 'my/favorite-packages 'which-key t))
 
 
 (package-initialize)
@@ -105,7 +108,9 @@
 (load "completion-conf")
 
 (load "pdf-tools-conf")
-(load "monet-conf")
+;; Claude Code 連携（claude-code・monet と use-package の :vc は Emacs 30 以上が必要）
+(when (>= emacs-major-version 30)
+  (load "monet-conf"))
 
 ;; M-x customize で変えた設定とパッケージの一覧は custom.el に書かれる（環境ごとに違うので git には入れない）
 (setq custom-file (locate-user-emacs-file "custom.el"))
