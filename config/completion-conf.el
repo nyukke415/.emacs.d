@@ -2,10 +2,45 @@
 ;; ミニバッファの補完 ################
 ;; M-x・C-x b・C-x C-f などの候補を縦に並べ（vertico）、スペース区切りの単語を順不同で絞り込み（orderless）、
 ;; 候補の横に説明を出す（marginalia）
+;; C-n / C-p などで自分で候補を選んだか（入力が変わったら忘れる）
+(defvar-local my/vertico-selected nil)
+
+(defun my/vertico-mark-selected (&rest _)
+  (setq my/vertico-selected t))
+
+(dolist (f '(vertico-next vertico-previous vertico-first vertico-last
+             vertico-scroll-up vertico-scroll-down))
+  (advice-add f :after #'my/vertico-mark-selected))
+
+(add-hook 'minibuffer-setup-hook
+          (lambda ()
+            (add-hook 'after-change-functions
+                      (lambda (&rest _) (setq my/vertico-selected nil))
+                      nil t)))
+
+(defun my/vertico-complete-or-insert ()
+  "候補に共通する部分まで補完する。それ以上補完できず、C-n / C-p で候補を選んでいれば、その候補を入れる。
+漢字のフォルダなど打ちにくい名前は、C-n / C-p で選んで C-i で中に入れる。"
+  (interactive)
+  (let* ((input (minibuffer-contents-no-properties))
+         (pt (- (point) (minibuffer-prompt-end)))
+         (result (completion-try-completion
+                  input minibuffer-completion-table minibuffer-completion-predicate pt
+                  (completion-metadata (substring input 0 pt)
+                                       minibuffer-completion-table
+                                       minibuffer-completion-predicate))))
+    (if (and (consp result) (not (equal (car result) input)))
+        (progn
+          (delete-minibuffer-contents)
+          (insert (car result))
+          (goto-char (+ (minibuffer-prompt-end) (cdr result))))
+      (when my/vertico-selected
+        (vertico-insert)))))
+
 (use-package vertico
   :ensure t
   :bind (:map vertico-map
-              ("C-i" . minibuffer-complete))    ; 候補に共通する部分まで補完する（vertico の既定は選んでいる候補を入れる）
+              ("C-i" . my/vertico-complete-or-insert)) ; 共通部分まで補完、できなければ選んでいる候補を入れる
   :custom
   (vertico-cycle t)                     ; 一番下でさらに下へ行くと一番上に戻る
   :init
