@@ -8,9 +8,10 @@
 (load-theme 'spacemacs-dark t)
 
 
-;; font（my/font-family は env-conf.el。入っていなければ既定のフォントのまま）
+;; font（my/font-family と my/font-height は env-conf.el。フォントが入っていなければ大きさだけ変える）
+(set-face-attribute 'default nil :height my/font-height)
 (when (member my/font-family (font-family-list))
-  (set-face-attribute 'default nil :family my/font-family :height 105))
+  (set-face-attribute 'default nil :family my/font-family))
 
 ;; title-bar
 (setq frame-title-format (format "%%f - Emacs@%s" (system-name)))

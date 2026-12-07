@@ -7,6 +7,7 @@
 
 ;; (setq my/note-file "~/Documents/note.org")
 ;; (setq my/font-family "Ricty Diminished")
+;; (setq my/font-height 140)            ; 文字の大きさ（Mac は 150、Linux は 105 が既定）
 ;; (setq my/processing-dir "/Applications/Processing.app/Contents/Java/")
 
 ;; macOS で Command を Meta にする場合

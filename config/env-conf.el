@@ -37,6 +37,11 @@
 (defvar my/font-family "M+1VM+IPAG circle"
   "メインのフォント。")
 
+(defvar my/font-height
+  (cond (my/mac-p 150)                  ; Mac は同じ数字でも小さく見える
+        (t 105))
+  "文字の大きさ（1/10 ポイント。105 なら 10.5 ポイント）。")
+
 (defun my/open-with-os (file)
   "FILE を OS の既定のアプリで開く。"
   (call-process my/open-command nil 0 nil (expand-file-name file))
