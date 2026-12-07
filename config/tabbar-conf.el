@@ -318,6 +318,7 @@ mouse-3: delete other windows"
 (bind-key* [C-S-left] 'tabbar-backward-tab)
 (bind-key* "<C-tab>" 'tabbar-forward-tab)
 (bind-key* "<C-iso-lefttab>" 'tabbar-backward-tab)
+(bind-key* "C-S-<tab>" 'tabbar-backward-tab)         ; Mac などでの Ctrl+Shift+Tab
 (bind-key* "C-z c" 'tabbar-change-group)
 (bind-key* "C-z n" 'tabbar-next-group)
 (bind-key* "C-z p" 'tabbar-previous-group)

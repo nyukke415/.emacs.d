@@ -44,6 +44,10 @@
 
 ;; macOS ################
 (when my/mac-p
+  ;; Mac のファイル名（濁点が分かれた形式）を普通の文字として扱う
+  (set-file-name-coding-system 'utf-8-hfs)
+  ;; Finder などから開いたファイルを新しいフレームでなく今のフレームで開く
+  (setq ns-pop-up-frames nil)
   ;; Dock や Finder から起動した Emacs はシェルの PATH を引き継がないので、ログインシェルから取り込む
   ;; （npm で ~/.local に入れた pyright・textlint・copilot-language-server を見つけるため）
   (when (memq window-system '(mac ns))
