@@ -4,6 +4,8 @@
 ;; 候補の横に説明を出す（marginalia）
 (use-package vertico
   :ensure t
+  :bind (:map vertico-map
+              ("C-i" . minibuffer-complete))    ; 候補に共通する部分まで補完する（vertico の既定は選んでいる候補を入れる）
   :custom
   (vertico-cycle t)                     ; 一番下でさらに下へ行くと一番上に戻る
   :init
