@@ -5,7 +5,11 @@
 (add-to-list 'eglot-server-programs
              '((python-mode python-ts-mode) . ("pyright-langserver" "--stdio")))
 
-(add-hook 'python-base-mode-hook #'eglot-ensure)
+(defun my/eglot-ensure-maybe ()
+  "大きいファイルでなければ eglot を使う（ファイル全体を pyright に送って解析させるため）。"
+  (unless (my/large-buffer-p "eglot")
+    (eglot-ensure)))
+(add-hook 'python-base-mode-hook #'my/eglot-ensure-maybe)
 
 ;; flymake のエラー間を移動（C-c C-p の run-python は M-x で呼ぶ）
 (with-eval-after-load 'python

@@ -15,3 +15,6 @@
 ;;       mac-option-modifier 'super
 ;;       ns-command-modifier 'meta
 ;;       ns-alternate-modifier 'super)
+
+;; 大きいファイルとみなす大きさ（これより大きいと textlint・Copilot・eglot を止める。既定は 10MB）
+;; (setq my/large-file-size (* 20 1024 1024))

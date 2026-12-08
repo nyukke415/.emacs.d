@@ -1,7 +1,11 @@
 ;; (add-hook 'python-mode-hook 'flycheck-mode)
-(add-hook 'ruby-mode-hook 'flycheck-mode)
-(add-hook 'c-mode-hook 'flycheck-mode)
-(add-hook 'c++-mode-hook 'flycheck-mode)
+(defun my/flycheck-mode-maybe ()
+  "大きいファイルでなければ flycheck-mode を有効にする（チェックのたびにファイル全体を外のコマンドに送るため）。"
+  (unless (my/large-buffer-p "textlint")
+    (flycheck-mode 1)))
+(add-hook 'ruby-mode-hook #'my/flycheck-mode-maybe)
+(add-hook 'c-mode-hook #'my/flycheck-mode-maybe)
+(add-hook 'c++-mode-hook #'my/flycheck-mode-maybe)
 
 ;; flycheck for textlint ################
 ;; 日本語の文章チェック。textlint とルール集は npm で入れる
@@ -30,8 +34,8 @@
   :error-parser my/textlint-parse-errors
   :modes (text-mode markdown-mode gfm-mode yatex-mode))
 (add-to-list 'flycheck-checkers 'textlint)
-(add-hook 'markdown-mode-hook #'flycheck-mode)
-(add-hook 'yatex-mode-hook #'flycheck-mode)
+(add-hook 'markdown-mode-hook #'my/flycheck-mode-maybe)
+(add-hook 'yatex-mode-hook #'my/flycheck-mode-maybe)
 ;; エラー表示までの時間
 (setq flycheck-display-errors-delay 0)
 

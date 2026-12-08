@@ -7,10 +7,11 @@
   (rx (or "/private.zsh" "/.env" "/.authinfo" "/.netrc" "/.ssh/" "/.gnupg/" "secret")))
 
 (defun my/copilot-mode-maybe ()
-  "秘密のファイルと *scratch*（メモに使う）でなければ copilot-mode を有効にする。"
+  "秘密のファイル・*scratch*（メモに使う）・大きいファイルでなければ copilot-mode を有効にする。"
   (unless (or (equal (buffer-name) "*scratch*")
               (and buffer-file-name
-                   (string-match-p my/copilot-private-file-regexp buffer-file-name)))
+                   (string-match-p my/copilot-private-file-regexp buffer-file-name))
+              (my/large-buffer-p "Copilot"))
     (copilot-mode 1)))
 
 (use-package copilot

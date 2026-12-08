@@ -66,3 +66,17 @@
   (setq trash-directory "~/.Trash")
   ;; macOS の ls は GNU の長いオプションを使えない（dired は ls-lisp を使うので念のため）
   (setq dired-use-ls-dired nil))
+
+;; 大きいファイル ################
+(defvar my/large-file-size (* 10 1024 1024)
+  "これより大きいファイル（バイト）では、ファイル全体を外に送る重い機能（textlint・Copilot・eglot）を止める。")
+
+(defun my/large-buffer-p (&optional feature)
+  "今のバッファが `my/large-file-size' より大きければ t。FEATURE を渡すと、止めたことを表示する。"
+  (when (> (position-bytes (point-max)) my/large-file-size)
+    (when feature
+      (message "大きいファイルなので %s を止めました（M-x %s で使えます）" feature
+               (cond ((equal feature "textlint") "flycheck-mode")
+                     ((equal feature "Copilot") "copilot-mode")
+                     (t "eglot"))))
+    t))

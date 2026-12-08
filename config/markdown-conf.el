@@ -189,6 +189,60 @@ if (window.mermaid) {
 ;; C-c C-j で見出しの一覧から選んで飛ぶ（imenu。元は箇条書きの項目を足すコマンドで、それは M-RET でもできる）
 ;; 見出しは入れ子にせず 1 つの一覧に並べ、打った文字で絞り込めるようにする
 (setq markdown-nested-imenu-heading-index nil)
+;; markdown-mode の eldoc（リンクの上で URL などを下に出す）は 1 回 100ms ほどかかり、
+;; 手を止めるたびに引っかかるので使わない
+(defun my/markdown-no-eldoc ()
+  (remove-hook 'eldoc-documentation-functions #'markdown-eldoc-function t))
+(add-hook 'markdown-mode-hook #'my/markdown-no-eldoc)
 (add-hook 'markdown-mode-hook (lambda () (setq-local imenu-auto-rescan t))) ; 足した見出しもすぐ一覧に出す
 (with-eval-after-load 'markdown-mode
   (define-key markdown-mode-map (kbd "C-c C-j") #'imenu))
+
+;; 大きい Markdown は軽いモードで開く ################
+;; markdown-mode は、開くときにファイル全体を下調べし（30MB で約 3 秒）、
+;; 空行のない部分（大きな表など）は 1 文字打つたびにその部分全体を色付けし直す（46MB で 1 文字 11 秒）。
+;; `my/large-file-size' より大きいファイルは、色付けを 1 行の中で済むものに絞った my/markdown-lite-mode で開く。
+;; 見出しの移動（C-c C-j / M-n / M-p）は同じキーで使える。C-c C-m で markdown-mode に切り替える。
+;; C-c C-c のプレビューは markdown-mode でしか動かないので、markdown-mode に切り替えてから始まる
+(defconst my/markdown-lite-font-lock-keywords
+  '(("^\\(#+\\)[ \t]+\\(.*\\)$" (1 'markdown-header-delimiter-face) (2 'markdown-header-face))
+    ("^[ \t]*\\(```\\|~~~\\).*$" 0 'markdown-markup-face)
+    ("`[^`\n]+`" 0 'markdown-inline-code-face)
+    ("\\*\\*[^*\n]+\\*\\*" 0 'markdown-bold-face)
+    ("\\[[^]\n]*\\]([^)\n]*)" 0 'markdown-link-face)
+    ("^[ \t]*\\([-*+]\\|[0-9]+\\.\\)[ \t]" 1 'markdown-list-face)
+    ("^>.*$" 0 'markdown-blockquote-face))
+  "my/markdown-lite-mode の色付け（見出し・コードの区切り・`コード`・**太字**・リンク・リスト・引用）。")
+
+(define-derived-mode my/markdown-lite-mode text-mode "MD軽量"
+  "大きい Markdown 用の軽いモード。色付けは 1 行の中で済むものだけにする。"
+  (require 'markdown-mode)              ; 色（face）を markdown-mode から借りる
+  (setq-local font-lock-defaults '(my/markdown-lite-font-lock-keywords t))
+  (setq-local outline-regexp "#+[ \t]")
+  (setq-local outline-level (lambda () (- (match-end 0) (match-beginning 0) 1)))
+  ;; imenu 標準の作り方は見出しが多いと遅く、5 秒で打ち切られて一覧が欠けるので、自分で集める
+  (setq-local imenu-create-index-function #'my/markdown-lite-imenu-index))
+
+(defun my/markdown-lite-imenu-index ()
+  "見出しの一覧（C-c C-j）を上から順に作る。"
+  (let (index)
+    (save-excursion
+      (goto-char (point-min))
+      (while (re-search-forward "^#+[ \t]+\\(.*\\)$" nil t)
+        (push (cons (match-string-no-properties 1) (match-beginning 0)) index)))
+    (nreverse index)))
+
+(define-key my/markdown-lite-mode-map (kbd "C-c C-j") #'imenu)
+(define-key my/markdown-lite-mode-map (kbd "M-n") #'outline-next-heading)
+(define-key my/markdown-lite-mode-map (kbd "M-p") #'outline-previous-heading)
+(define-key my/markdown-lite-mode-map (kbd "C-c C-c") #'markdown-preview-mode)
+(define-key my/markdown-lite-mode-map (kbd "C-c C-m") #'markdown-mode)
+
+(defun my/markdown-mode-maybe ()
+  "大きいファイルなら my/markdown-lite-mode、そうでなければ markdown-mode にする。"
+  (if (my/large-buffer-p)
+      (progn (my/markdown-lite-mode)
+             (message "大きいファイルなので軽いモードで開きました（C-c C-m で markdown-mode）"))
+    (markdown-mode)))
+(add-to-list 'auto-mode-alist
+             '("\\.\\(?:md\\|markdown\\|mkd\\|mdown\\|mkdn\\|mdwn\\)\\'" . my/markdown-mode-maybe))

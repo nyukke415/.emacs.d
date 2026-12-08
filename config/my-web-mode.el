@@ -8,7 +8,9 @@
 (add-to-list 'auto-mode-alist '("\\.html?$"     . web-mode))
 (add-to-list 'auto-mode-alist '("\\.css?$"      . web-mode))
 (add-to-list 'auto-mode-alist '("\\.php?$"      . web-mode))
-(add-to-list 'auto-mode-alist '("\\.json?$"      . web-mode))
+;; JSON は web-mode だと開くときにファイル全体に色を付けて遅い（46MB で 17 秒、改行のない JSON は固まる）。
+;; Emacs 標準の js-json-mode にする（インデント幅は js-mode.el の js-indent-level）
+(add-to-list 'auto-mode-alist '("\\.json\\'" . js-json-mode))
 (add-to-list 'auto-mode-alist '("\\.xml?$"      . web-mode))
 
 ;; indent
