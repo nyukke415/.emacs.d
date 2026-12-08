@@ -1,11 +1,85 @@
 (require 'powerline)
 
 ;; function ################
+;; 行数を速く求める ################
+;; モードラインは、カーソルを動かすたびに描き直される。そのたびにバッファ全体を count-lines で
+;; 数えると、大きなファイルで重くなる（46MB で 1 回 5ms ほど）。
+;; そこで、編集のたびに「増えた改行」と「消えた改行」の数だけを足し引きして覚えておく。
+;; 覚えた値は、Emacs が文字を変えるたびに増やす番号（buffer-chars-modified-tick）と組にしておき、
+;; 番号が合わないとき（足し引きを取りこぼしたかもしれないとき）は今までどおり全体を数え直す。
+;; ナローイング中と selective-display が t のときは、count-lines の数え方が変わるので常に count-lines を使う。
+;; どの場合も (count-lines (point-max) (point-min)) と同じ値を返す。
+(defvar-local my/line-count--newlines nil "バッファ全体の改行の数（覚えている値）。")
+(defvar-local my/line-count--tick nil "my/line-count--newlines を覚えたときの buffer-chars-modified-tick。")
+(defvar-local my/line-count--removed 0 "これから消される範囲にある改行の数（before-change で数える）。")
+(defvar-local my/line-count--in-sync nil "before-change の時点で、覚えた値がバッファと合っていたら t。")
+(defvar-local my/line-count--change nil "before-change で知らされた（開始 終了 そのときのバッファの大きさ）。")
+
+(defun my/line-count--newlines-in (beg end)
+  "BEG から END までにある改行の数。
+narrow-to-region は使わない（使うと Emacs が画面の描き直しの手抜きをやめ、大きなファイルで入力が重くなる）。"
+  (let ((n 0))
+    (when (< beg end)
+      (save-excursion
+        (goto-char beg)
+        (while (search-forward "\n" end t)
+          (setq n (1+ n)))))
+    n))
+
+(defun my/line-count--before-change (beg end)
+  ;; 覚えた値を取ったあとに、見ていない文字の変更がなかったか（番号が同じか）を確かめておく
+  (setq my/line-count--in-sync (and my/line-count--tick
+                                    (= my/line-count--tick (buffer-chars-modified-tick))))
+  (when my/line-count--in-sync
+    (setq my/line-count--removed (my/line-count--newlines-in beg end)
+          my/line-count--change (list beg end (buffer-size)))))
+
+(defun my/line-count--after-change (_beg _end _len)
+  ;; after-change で知らされる範囲は before-change の範囲と違うことがある（subst-char-in-region など）。
+  ;; 変わるのは before-change の範囲の中だけと決まっているので、その範囲が今どこまで伸び縮みしたかを
+  ;; バッファの大きさの差から求め、そこにある改行を数える
+  (if my/line-count--in-sync
+      (pcase-let ((`(,b ,e ,size) my/line-count--change))
+        ;; 消えた改行を引き、入った改行を足す
+        (setq my/line-count--newlines (+ my/line-count--newlines
+                                         (my/line-count--newlines-in b (+ e (- (buffer-size) size)))
+                                         (- my/line-count--removed))
+              my/line-count--tick (buffer-chars-modified-tick)))
+    ;; 取りこぼしたかもしれない → 覚えた値を捨て、次に表示するときに数え直す
+    (setq my/line-count--tick nil))
+  (setq my/line-count--in-sync nil))
+
+(defun my/buffer-line-count ()
+  "(count-lines (point-max) (point-min)) と同じ値を、できるだけ数え直さずに返す。"
+  (if (or (buffer-narrowed-p) (eq selective-display t))
+      (count-lines (point-max) (point-min))
+    (unless (eql my/line-count--tick (buffer-chars-modified-tick))
+      ;; ナローイングしていないので、point-max までの行番号から全体の改行の数がわかる
+      (setq my/line-count--newlines (1- (line-number-at-pos (point-max)))
+            my/line-count--tick (buffer-chars-modified-tick))
+      (add-hook 'before-change-functions #'my/line-count--before-change nil t)
+      (add-hook 'after-change-functions #'my/line-count--after-change nil t))
+    ;; 最後の行が改行で終わっていなければ、その行も 1 行に数える（count-lines と同じ）
+    (+ my/line-count--newlines
+       (if (and (> (point-max) (point-min)) (/= (char-before (point-max)) ?\n)) 1 0))))
+
+;; リージョンの行数も、範囲とバッファが前と同じなら覚えた値を使う
+(defvar-local my/region-line-count--cache nil "(開始 終了 tick 行数)。")
+
+(defun my/region-line-count (beg end)
+  "(count-lines BEG END) と同じ値。"
+  (let ((key (list beg end (buffer-chars-modified-tick) (buffer-narrowed-p) selective-display)))
+    (if (equal key (butlast my/region-line-count--cache))
+        (car (last my/region-line-count--cache))
+      (let ((n (count-lines beg end)))
+        (setq my/region-line-count--cache (append key (list n)))
+        n))))
+
 ;; リージョンの情報表示
 (defun count-lines-and-chars ()
   (if (region-active-p)
       (format "[%3d:%4d]"
-              (count-lines (region-beginning) (region-end))
+              (my/region-line-count (region-beginning) (region-end))
               (- (region-end) (region-beginning)))
     ""))
 
@@ -67,7 +141,7 @@
                                      ;; 行数 or ページ数
                                      (if (eq major-mode 'pdf-view-mode)
                                          (powerline-raw (format " (%s/%s) " (pdf-view-current-page) (pdf-cache-number-of-pages)) face3)
-                                       (powerline-raw (concat (format " %d " (count-lines (point-max) (point-min))) "(%l,%c) ") face3)
+                                       (powerline-raw (concat (format " %d " (my/buffer-line-count)) "(%l,%c) ") face3)
                                        )
                                      ;; for pdf-tools isearch
                                      ;; (if pdf-isearch-current-matches
