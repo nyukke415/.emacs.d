@@ -9,6 +9,10 @@
 ;; ほかのプログラム（Claude など）がファイルを書き換えたら、開いているバッファも読み直す（未保存の変更があるバッファはそのまま）
 (global-auto-revert-mode 1)
 
+;; 1 行がとても長いファイル（改行のない JSON や圧縮された js・css など）は、開いたときに軽い so-long-mode にする。
+;; 色付けをやめて読み取り専用になる（M-x so-long-revert で元のモードに戻す）
+(global-so-long-mode 1)
+
 
 ;; 拡張子のモード設定
 (setq auto-mode-alist

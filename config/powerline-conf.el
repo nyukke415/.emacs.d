@@ -26,9 +26,20 @@ narrow-to-region は使わない（使うと Emacs が画面の描き直しの�
           (setq n (1+ n)))))
     n))
 
+(defvar my/line-count--suspend nil
+  "t の間は変わった部分を数えず、あとで数え直す（`transpose-regions' の不具合よけ）。")
+
+;; Emacs 30.2 の transpose-regions は、LEAVE-MARKERS を付けると変更の途中でカーソルの位置が文字の途中を指し、
+;; その間に数えると行数を間違えたり止まらなくなったりする。このときは数えずに、あとで全体を数え直す
+(defun my/line-count--around-transpose-regions (f &rest args)
+  (let ((my/line-count--suspend (or my/line-count--suspend (nth 4 args))))
+    (apply f args)))
+(advice-add 'transpose-regions :around #'my/line-count--around-transpose-regions)
+
 (defun my/line-count--before-change (beg end)
   ;; 覚えた値を取ったあとに、見ていない文字の変更がなかったか（番号が同じか）を確かめておく
   (setq my/line-count--in-sync (and my/line-count--tick
+                                    (not my/line-count--suspend)
                                     (= my/line-count--tick (buffer-chars-modified-tick))))
   (when my/line-count--in-sync
     (setq my/line-count--removed (my/line-count--newlines-in beg end)
@@ -68,7 +79,9 @@ narrow-to-region は使わない（使うと Emacs が画面の描き直しの�
 
 (defun my/region-line-count (beg end)
   "(count-lines BEG END) と同じ値。"
-  (let ((key (list beg end (buffer-chars-modified-tick) (buffer-narrowed-p) selective-display)))
+  ;; set-buffer-multibyte は tick を変えずに中身の区切りを変えるので、それも覚えておく
+  (let ((key (list beg end (buffer-chars-modified-tick) (buffer-narrowed-p) selective-display
+                   enable-multibyte-characters)))
     (if (equal key (butlast my/region-line-count--cache))
         (car (last my/region-line-count--cache))
       (let ((n (count-lines beg end)))

@@ -48,6 +48,27 @@
       (replace-match (my/markdown-preview-asset "jquery-1.12.4.min.js") t t)))
   (message "プレビュー用のファイルを %s に入れました" my/markdown-preview-assets-dir))
 
+(defconst my/markdown-preview-onmessage
+  "var msg = $(event.data), content = msg.find('#content'), pos = msg.find('#position-percentage');
+             if (content.length) {
+               $('#markdown-body').html(content.html()).trigger('mdContentChange');
+               ${MD_JS_ONUPDATE}
+             }
+             if (pos.length) { window.scrollTo(0, $(document).height() * (pos.html() / 100)); }"
+  "ブラウザが Emacs から受け取ったときの処理。中身が来たら書き換え、位置が来たらすぐそこへスクロールする。")
+
+(defun my/markdown-preview-make-template (base)
+  "雛形 BASE の受け取りの処理を `my/markdown-preview-onmessage' に差し替えた雛形を作り、そのファイル名を返す。
+元の雛形は、受け取るたびにページ全体を書き換えて 0.6 秒かけてスクロールする。"
+  (let ((file (expand-file-name "preview-template.html" my/markdown-preview-assets-dir)))
+    (make-directory my/markdown-preview-assets-dir t)
+    (with-temp-file file
+      (insert-file-contents base)
+      (if (re-search-forward "\\$(\"#markdown-body\").html(.*\n.*\n.*animate.*\n *\\${MD_JS_ONUPDATE}" nil t)
+          (replace-match my/markdown-preview-onmessage t t)
+        (message "プレビューの雛形が想定と違うので、受け取りの処理は元のままにしました")))
+    file))
+
 (defun my/markdown-preview-setup (&rest _)
   "手元にあるかどうかに合わせて、プレビューで読み込むものと開き方を決める。"
   (setq markdown-preview-stylesheets
@@ -56,9 +77,11 @@
         (mapcar #'my/markdown-preview-asset '("highlight.min.js" "mermaid.min.js")))
   (if (my/markdown-preview-local-p)
       ;; 手元のファイル（file://）を読めるように、プレビューもファイルとして開く
-      (setq markdown-preview--preview-template (expand-file-name "preview.html" my/markdown-preview-assets-dir)
+      (setq markdown-preview--preview-template
+            (my/markdown-preview-make-template (expand-file-name "preview.html" my/markdown-preview-assets-dir))
             markdown-preview-auto-open 'file)
-    (setq markdown-preview--preview-template (expand-file-name "preview.html" markdown-preview--home-dir)
+    (setq markdown-preview--preview-template
+          (my/markdown-preview-make-template (expand-file-name "preview.html" markdown-preview--home-dir))
           markdown-preview-auto-open 'http)))
 
 (use-package markdown-preview-mode
@@ -144,38 +167,111 @@ if (window.mermaid) {
   ;; プレビューを始めるたびに決め直す（あとからダウンロードしても再起動はいらない）
   (advice-add 'markdown-preview--start :before #'my/markdown-preview-setup))
 
-;; 不具合の修正: 元の関数はスクロール位置をそのとき表示中のバッファで計算するので、
-;; そこが空だと 0 で割って送信が止まる（overflow-error）。Markdown のバッファで計算し直す
-(defun my/markdown-preview-send-preview-to (websocket preview-uuid)
-  (let* ((md-buffer (gethash preview-uuid markdown-preview--preview-buffers))
-         (percent
-          (if (not md-buffer)
-              "0"
-            (with-current-buffer md-buffer
-              (let ((lines (count-lines (point-min) (point-max))))
-                (if (zerop lines)
-                    "0"
-                  (number-to-string
-                   (truncate (* 100 (/ (float (1- (line-number-at-pos))) lines))))))))))
-    (when md-buffer
-      (with-current-buffer md-buffer
-        (markdown markdown-output-buffer-name)))
-    (with-current-buffer markdown-output-buffer-name
-      (websocket-send-text
-       websocket
-       (concat "<div><span id='position-percentage'>" percent "</span>"
-               "<div id='content'>" (buffer-substring-no-properties (point-min) (point-max)) "</div></div>")))))
+;; プレビューの送り方 ################
+;; 元の送り方は、Emacs で手を止めるたびに（中身が変わっていなくても）次のことをしていた。
+;;   - pandoc の変換が終わるまで Emacs を止める（20KB の md でも 0.25 秒。打ち始めと重なると入力が遅れる）
+;;   - ブラウザのページを全部書き換え、Emacs のカーソル位置まで 0.6 秒かけてスクロールする
+;;     （ブラウザで読んでいても引き戻され、途中で Mermaid の図が描き直されて高さが変わると画面が揺れる）
+;; そこで、中身が変わったときだけ pandoc を裏で動かして送り、カーソルの行が変わったときだけすぐスクロールさせる。
+;; スクロール位置はそのとき表示中のバッファではなく Markdown のバッファで計算する（元は空のバッファで 0 で割って止まった）
+(defvar-local my/markdown-preview-sent-tick nil "最後にブラウザへ送ったときの中身の版。")
+(defvar-local my/markdown-preview-sent-line nil "最後にブラウザへ送ったときのカーソルの行。")
+(defvar-local my/markdown-preview-process nil "変換中の pandoc。")
+(defvar-local my/markdown-preview-tmp nil "pandoc に渡す一時ファイル。")
+
+(defun my/markdown-preview-cleanup (&rest _)
+  "プレビューを止めたときやバッファを閉じたときに、変換中の pandoc を止め、一時ファイルを消す。"
+  (when (process-live-p my/markdown-preview-process)
+    (delete-process my/markdown-preview-process))
+  (when (and my/markdown-preview-tmp (file-exists-p my/markdown-preview-tmp))
+    (delete-file my/markdown-preview-tmp))
+  (setq my/markdown-preview-tmp nil
+        my/markdown-preview-sent-tick nil
+        my/markdown-preview-sent-line nil))
+(add-hook 'kill-buffer-hook #'my/markdown-preview-cleanup)
+
+(defun my/markdown-preview-percent (line)
+  "LINE がバッファのどのあたりか（0〜100）を文字列で返す。"
+  (let ((lines (count-lines (point-min) (point-max))))
+    (if (zerop lines) "0" (number-to-string (truncate (* 100 (/ (float (1- line)) lines)))))))
+
+(defun my/markdown-preview-send-text (websocket html percent)
+  "HTML（nil なら送らない）とスクロール位置 PERCENT（nil ならスクロールしない）をブラウザに送る。"
+  (when (websocket-openp websocket)
+    (websocket-send-text
+     websocket
+     (concat "<div>"
+             (if percent (concat "<span id='position-percentage'>" percent "</span>") "")
+             (if html (concat "<div id='content'>" html "</div>") "")
+             "</div>"))))
+
+(defun my/markdown-preview-convert-sentinel (proc _event)
+  "変換が終わったら、結果をブラウザへ送る。"
+  (unless (process-live-p proc)
+    (let ((out (process-buffer proc)))
+      (when (and (eq (process-status proc) 'exit) (zerop (process-exit-status proc)))
+        (my/markdown-preview-send-text (process-get proc 'websocket)
+                                       (with-current-buffer out (buffer-string))
+                                       (process-get proc 'percent)))
+      (kill-buffer out))))
+
+(defun my/markdown-preview-convert (websocket percent)
+  "今のバッファを裏で pandoc（`markdown-command'）にかけ、終わったら PERCENT と一緒にブラウザへ送る。"
+  (if (not (executable-find (car (split-string markdown-command))))
+      (progn (setq my/markdown-preview-sent-tick nil) ; 入れたあとに手を止めたら送り直す
+             (message "プレビューの変換コマンド %s が見つかりません" (car (split-string markdown-command))))
+    (my/markdown-preview-convert-1 websocket percent)))
+
+(defun my/markdown-preview-convert-1 (websocket percent)
+  (when (process-live-p my/markdown-preview-process)
+    ;; 前の変換は古いので捨てる。まだ送っていないスクロール位置は引き継ぐ
+    (setq percent (or percent (process-get my/markdown-preview-process 'percent)))
+    (delete-process my/markdown-preview-process))
+  ;; 中身は一時ファイルで渡す（パイプで渡すと、pandoc が読み終わるまで Emacs が待たされる）
+  (let* ((tmp (or my/markdown-preview-tmp
+                  (setq my/markdown-preview-tmp (make-temp-file "markdown-preview-" nil ".md"))))
+         (_ (let ((coding-system-for-write 'utf-8))
+              (write-region nil nil tmp nil 'silent)))
+         (out (generate-new-buffer " *markdown-preview-output*"))
+         (proc (make-process
+                :name "markdown-preview" :buffer out
+                :command (append (split-string markdown-command) (list tmp))
+                :coding 'utf-8 :connection-type 'pipe :noquery t
+                :stderr (with-current-buffer (get-buffer-create " *markdown-preview-errors*")
+                          (erase-buffer) (current-buffer)) ; 最後の変換のエラーだけ残す
+                :sentinel #'my/markdown-preview-convert-sentinel)))
+    ;; このファイルは lexical-binding ではないので、送り先とスクロール位置はプロセスに持たせる
+    (process-put proc 'websocket websocket)
+    (process-put proc 'percent percent)
+    (setq my/markdown-preview-process proc)))
+
+(defun my/markdown-preview-send-preview-to (websocket preview-uuid &optional only-changes)
+  "PREVIEW-UUID の Markdown をブラウザに送る。ONLY-CHANGES なら、変わったものだけ送る。"
+  (let ((buf (get-buffer (or (gethash preview-uuid markdown-preview--preview-buffers) ""))))
+    (when buf
+      (with-current-buffer buf
+        (let* ((tick (buffer-chars-modified-tick))
+               (line (line-number-at-pos))
+               (changed (or (not only-changes) (not (eql tick my/markdown-preview-sent-tick))))
+               (percent (and (or (not only-changes) (not (eql line my/markdown-preview-sent-line)))
+                             (my/markdown-preview-percent line))))
+          (setq my/markdown-preview-sent-tick tick
+                my/markdown-preview-sent-line line)
+          (cond (changed (my/markdown-preview-convert websocket percent))
+                (percent (my/markdown-preview-send-text websocket nil percent))))))))
 
 ;; 元は Emacs の中の WebSocket クライアントを経由し、中継先をそのとき表示中のバッファで決めるので、
 ;; 別のバッファにいると届かない。ブラウザの接続へ直接送る
+;; （ブラウザがつながったときは元の関数から全部送り、手を止めたときと保存したときはここから変わったものだけ送る）
 (defun my/markdown-preview-send-preview (preview-uuid)
   (let ((ws (gethash preview-uuid markdown-preview--remote-clients)))
     (when (and ws (websocket-openp ws))
-      (my/markdown-preview-send-preview-to ws preview-uuid))))
+      (my/markdown-preview-send-preview-to ws preview-uuid t))))
 
 (with-eval-after-load 'markdown-preview-mode
   (advice-add 'markdown-preview--send-preview-to :override #'my/markdown-preview-send-preview-to)
-  (advice-add 'markdown-preview--send-preview :override #'my/markdown-preview-send-preview))
+  (advice-add 'markdown-preview--send-preview :override #'my/markdown-preview-send-preview)
+  (advice-add 'markdown-preview--stop :after #'my/markdown-preview-cleanup))
 
 ;; C-c C-c でプレビューを出す / 止める（markdown-mode の C-c C-c で始まるメニューの代わり）
 (with-eval-after-load 'markdown-mode
@@ -203,7 +299,7 @@ if (window.mermaid) {
 ;; 空行のない部分（大きな表など）は 1 文字打つたびにその部分全体を色付けし直す（46MB で 1 文字 11 秒）。
 ;; `my/large-file-size' より大きいファイルは、色付けを 1 行の中で済むものに絞った my/markdown-lite-mode で開く。
 ;; 見出しの移動（C-c C-j / M-n / M-p）は同じキーで使える。C-c C-m で markdown-mode に切り替える。
-;; C-c C-c のプレビューは markdown-mode でしか動かないので、markdown-mode に切り替えてから始まる
+;; C-c C-c のプレビューは markdown-mode でしか動かないので、markdown-mode に切り替えてから始める
 (defconst my/markdown-lite-font-lock-keywords
   '(("^\\(#+\\)[ \t]+\\(.*\\)$" (1 'markdown-header-delimiter-face) (2 'markdown-header-face))
     ("^[ \t]*\\(```\\|~~~\\).*$" 0 'markdown-markup-face)
@@ -221,7 +317,8 @@ if (window.mermaid) {
   (setq-local outline-regexp "#+[ \t]")
   (setq-local outline-level (lambda () (- (match-end 0) (match-beginning 0) 1)))
   ;; imenu 標準の作り方は見出しが多いと遅く、5 秒で打ち切られて一覧が欠けるので、自分で集める
-  (setq-local imenu-create-index-function #'my/markdown-lite-imenu-index))
+  (setq-local imenu-create-index-function #'my/markdown-lite-imenu-index)
+  (setq-local imenu-auto-rescan t))     ; 足した見出しもすぐ一覧に出す（6 万個で 0.1 秒）
 
 (defun my/markdown-lite-imenu-index ()
   "見出しの一覧（C-c C-j）を上から順に作る。"
@@ -235,7 +332,13 @@ if (window.mermaid) {
 (define-key my/markdown-lite-mode-map (kbd "C-c C-j") #'imenu)
 (define-key my/markdown-lite-mode-map (kbd "M-n") #'outline-next-heading)
 (define-key my/markdown-lite-mode-map (kbd "M-p") #'outline-previous-heading)
-(define-key my/markdown-lite-mode-map (kbd "C-c C-c") #'markdown-preview-mode)
+(defun my/markdown-lite-preview ()
+  "markdown-mode に切り替えてからプレビューを始める。
+（markdown-preview-mode は自分で markdown-mode に切り替えると、その途中でオンにしたことが消えて始まらない）"
+  (interactive)
+  (markdown-mode)
+  (markdown-preview-mode 1))
+(define-key my/markdown-lite-mode-map (kbd "C-c C-c") #'my/markdown-lite-preview)
 (define-key my/markdown-lite-mode-map (kbd "C-c C-m") #'markdown-mode)
 
 (defun my/markdown-mode-maybe ()

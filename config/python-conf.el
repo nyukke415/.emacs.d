@@ -11,6 +11,17 @@
     (eglot-ensure)))
 (add-hook 'python-base-mode-hook #'my/eglot-ensure-maybe)
 
+;; eglot は、同じプロジェクトで動いているサーバーがあると、開いたバッファを自動でつなぐ
+;; （大きいファイルを先に開いても、あとで小さいファイルでサーバーが起動するとつながる）。
+;; 大きいファイルはつながないようにする。自分で M-x eglot や eglot-ensure を呼んだバッファはつなぐ
+(defvar-local my/eglot-allow-large nil "大きいファイルでも eglot をつなぐなら t。")
+(defun my/eglot-allow-large (&rest _) (setq my/eglot-allow-large t))
+(advice-add 'eglot :before #'my/eglot-allow-large)
+(advice-add 'eglot-ensure :before #'my/eglot-allow-large)
+(defun my/eglot-skip-large-p (&rest _)
+  (and (my/large-buffer-p) (not my/eglot-allow-large)))
+(advice-add 'eglot--maybe-activate-editing-mode :before-until #'my/eglot-skip-large-p)
+
 ;; flymake のエラー間を移動（C-c C-p の run-python は M-x で呼ぶ）
 (with-eval-after-load 'python
   (dolist (map (list python-base-mode-map python-mode-map python-ts-mode-map))

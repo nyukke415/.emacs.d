@@ -7,8 +7,10 @@
   (rx (or "/private.zsh" "/.env" "/.authinfo" "/.netrc" "/.ssh/" "/.gnupg/" "secret")))
 
 (defun my/copilot-mode-maybe ()
-  "秘密のファイル・*scratch*（メモに使う）・大きいファイルでなければ copilot-mode を有効にする。"
+  "秘密のファイル・*scratch*（メモに使う）・JSON・大きいファイルでなければ copilot-mode を有効にする。
+JSON はデータなので続きの候補は役に立たず、ファイル全体を送るぶん開くのが遅くなる（2MB で 1 秒ほど）。"
   (unless (or (equal (buffer-name) "*scratch*")
+              (derived-mode-p 'js-json-mode 'json-mode 'json-ts-mode)
               (and buffer-file-name
                    (string-match-p my/copilot-private-file-regexp buffer-file-name))
               (my/large-buffer-p "Copilot"))

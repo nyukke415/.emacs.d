@@ -1,7 +1,7 @@
 ;; (add-hook 'python-mode-hook 'flycheck-mode)
 (defun my/flycheck-mode-maybe ()
   "大きいファイルでなければ flycheck-mode を有効にする（チェックのたびにファイル全体を外のコマンドに送るため）。"
-  (unless (my/large-buffer-p "textlint")
+  (unless (my/large-buffer-p (if (derived-mode-p 'text-mode 'markdown-mode 'yatex-mode) "textlint" "flycheck"))
     (flycheck-mode 1)))
 (add-hook 'ruby-mode-hook #'my/flycheck-mode-maybe)
 (add-hook 'c-mode-hook #'my/flycheck-mode-maybe)

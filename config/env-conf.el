@@ -73,10 +73,10 @@
 
 (defun my/large-buffer-p (&optional feature)
   "今のバッファが `my/large-file-size' より大きければ t。FEATURE を渡すと、止めたことを表示する。"
-  (when (> (position-bytes (point-max)) my/large-file-size)
+  (when (> (1- (position-bytes (point-max))) my/large-file-size) ; position-bytes は 1 から数える
     (when feature
       (message "大きいファイルなので %s を止めました（M-x %s で使えます）" feature
-               (cond ((equal feature "textlint") "flycheck-mode")
+               (cond ((member feature '("textlint" "flycheck")) "flycheck-mode")
                      ((equal feature "Copilot") "copilot-mode")
                      (t "eglot"))))
     t))
