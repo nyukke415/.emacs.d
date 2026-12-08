@@ -67,9 +67,11 @@
   (markdown-preview-delay-time 0.5)
   ;; ページ全体を GitHub のダークテーマの背景色にし、本文は GitHub と同じ 980px にする。
   ;; 右上のボタンで「980px」と「横幅いっぱい」を切り替える（最後に選んだ方をブラウザが覚える）。
+  ;; 見出しの目次は左に隠してあり、画面の左端か左上の「目次」ボタンにマウスを乗せると出る（クリックでその見出しへ飛ぶ）。
+  ;; 「目次」ボタンをクリックすると出しっぱなしにする / 戻す（最後の状態をブラウザが覚える）。
   ;; Mermaid は暗い色で、自分では描かせず更新のたびに描く
   (markdown-preview-script-oninit
-   "document.head.insertAdjacentHTML('beforeend', '<style>html,body{margin:0;background:#0d1117}.markdown-body{box-sizing:border-box;max-width:980px;margin:0 auto;padding:45px}body.my-wide .markdown-body{max-width:none}.markdown-body ul.task-list{list-style:none;padding-left:2em}.markdown-body ul.task-list input{width:1em;height:1em;vertical-align:-.15em;margin:0 .5em 0 -1.5em}.markdown-body pre.mermaid{background:transparent;text-align:center}#my-width-toggle{position:fixed;top:8px;right:8px;z-index:10;padding:4px 10px;font-size:12px;color:#c9d1d9;background:#21262d;border:1px solid #30363d;border-radius:6px;cursor:pointer;opacity:.6}#my-width-toggle:hover{opacity:1}</style>');
+   "document.head.insertAdjacentHTML('beforeend', '<style>html,body{margin:0;background:#0d1117}.markdown-body{box-sizing:border-box;max-width:980px;margin:0 auto;padding:45px}body.my-wide .markdown-body{max-width:none}.markdown-body ul.task-list{list-style:none;padding-left:2em}.markdown-body ul.task-list input{width:1em;height:1em;vertical-align:-.15em;margin:0 .5em 0 -1.5em}.markdown-body pre.mermaid{background:transparent;text-align:center}#my-width-toggle,#my-toc-toggle{position:fixed;top:8px;z-index:10;padding:4px 10px;font-size:12px;color:#c9d1d9;background:#21262d;border:1px solid #30363d;border-radius:6px;cursor:pointer;opacity:.6}#my-width-toggle{right:8px}#my-toc-toggle{left:8px}#my-width-toggle:hover,#my-toc-toggle:hover{opacity:1}#my-toc{position:fixed;top:0;left:0;bottom:0;z-index:9;width:260px;overflow-y:auto;box-sizing:border-box;padding:44px 8px 24px;background:#010409;border-right:1px solid #30363d;font-size:13px;line-height:1.5;transform:translateX(-100%);transition:transform .15s}#my-toc-edge{position:fixed;top:0;left:0;bottom:0;width:10px;z-index:8}body.my-toc-open #my-toc,#my-toc:hover,#my-toc-toggle:hover ~ #my-toc,#my-toc-edge:hover ~ #my-toc{transform:none}body.my-toc-open{padding-left:260px}body.my-toc-open #my-toc-toggle{opacity:1;border-color:#8b949e}#my-toc a{display:block;padding:2px 8px;border-radius:4px;color:#9198a1;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#my-toc a:hover{color:#f0f6fc;background:#21262d}#my-toc a.my-toc-h1{color:#f0f6fc;font-weight:600}#my-toc a.my-toc-h2{padding-left:18px}#my-toc a.my-toc-h3{padding-left:30px}#my-toc a.my-toc-h4,#my-toc a.my-toc-h5,#my-toc a.my-toc-h6{padding-left:42px}#my-toc .my-toc-empty{color:#6e7681;padding:2px 8px}</style>');
 document.addEventListener('DOMContentLoaded', function () {
   var b = document.createElement('button');
   b.id = 'my-width-toggle';
@@ -83,13 +85,51 @@ document.addEventListener('DOMContentLoaded', function () {
   b.onclick = function () { set(!document.body.classList.contains('my-wide')); };
   document.body.appendChild(b);
   set(saved);
+
+  var edge = document.createElement('div');
+  edge.id = 'my-toc-edge';
+  document.body.appendChild(edge);
+  var t = document.createElement('button');
+  t.id = 'my-toc-toggle';
+  t.textContent = '目次';
+  t.title = 'クリックで出しっぱなしにする / 戻す';
+  document.body.appendChild(t);
+  var toc = document.createElement('nav');
+  toc.id = 'my-toc';
+  document.body.appendChild(toc);
+  var setToc = function (open) {
+    document.body.classList.toggle('my-toc-open', open);
+    try { localStorage.setItem('myPreviewTocPinned', open ? '1' : ''); } catch (e) {}
+  };
+  var pinned = false;
+  try { pinned = localStorage.getItem('myPreviewTocPinned') === '1'; } catch (e) {}
+  t.onclick = function () { setToc(!document.body.classList.contains('my-toc-open')); };
+  setToc(pinned);
+  window.myBuildToc();
 });
+window.myBuildToc = function () {
+  var toc = document.getElementById('my-toc');
+  if (!toc) { return; }
+  toc.innerHTML = '';
+  var hs = document.querySelectorAll('#markdown-body h1, #markdown-body h2, #markdown-body h3, #markdown-body h4, #markdown-body h5, #markdown-body h6');
+  [].forEach.call(hs, function (h) {
+    var a = document.createElement('a');
+    a.href = '#';
+    a.textContent = h.textContent;
+    a.title = h.textContent;
+    a.className = 'my-toc-' + h.tagName.toLowerCase();
+    a.onclick = function (e) { e.preventDefault(); h.scrollIntoView({behavior: 'smooth', block: 'start'}); };
+    toc.appendChild(a);
+  });
+  if (hs.length === 0) { toc.innerHTML = '<div class=my-toc-empty>見出しがありません</div>'; }
+};
 if (window.mermaid) { mermaid.initialize({startOnLoad: false, theme: 'dark'}); }")
-  ;; 更新のたびにコードに色を付け、Mermaid の図を描く
+  ;; 更新のたびに目次を作り直し、コードに色を付け、Mermaid の図を描く
   ;; （pandoc は <pre class=\"mermaid\"><code>…</code></pre> を出す。図は 1 つずつ順に、更新ごとに違う id で描く。
   ;;   書けない図は元の文とエラーを出す。markdown-preview-mode は replace-match で埋め込むので、ここに \\ は書けない）
   (markdown-preview-script-onupdate
-   "document.querySelectorAll('#markdown-body pre:not(.mermaid) code').forEach(function (el) { hljs.highlightElement(el); });
+   "if (window.myBuildToc) { window.myBuildToc(); }
+document.querySelectorAll('#markdown-body pre:not(.mermaid) code').forEach(function (el) { hljs.highlightElement(el); });
 if (window.mermaid) {
   var n = (window.myMermaidCount = (window.myMermaidCount || 0) + 1);
   [].slice.call(document.querySelectorAll('#markdown-body pre.mermaid')).reduce(function (p, el, i) {
@@ -145,3 +185,10 @@ if (window.mermaid) {
 (with-eval-after-load 'markdown-mode
   (define-key markdown-mode-map (kbd "M-n") #'markdown-outline-next)
   (define-key markdown-mode-map (kbd "M-p") #'markdown-outline-previous))
+
+;; C-c C-j で見出しの一覧から選んで飛ぶ（imenu。元は箇条書きの項目を足すコマンドで、それは M-RET でもできる）
+;; 見出しは入れ子にせず 1 つの一覧に並べ、打った文字で絞り込めるようにする
+(setq markdown-nested-imenu-heading-index nil)
+(add-hook 'markdown-mode-hook (lambda () (setq-local imenu-auto-rescan t))) ; 足した見出しもすぐ一覧に出す
+(with-eval-after-load 'markdown-mode
+  (define-key markdown-mode-map (kbd "C-c C-j") #'imenu))
