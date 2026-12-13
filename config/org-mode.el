@@ -1,6 +1,10 @@
 ;; 折り返し
 (setq org-startup-truncated nil)
 
+;; 最初に org ファイルを開いたときにまとめて読み込む追加機能を使わない（読み込みの約 3 割）。
+;; Info・Gnus・Rmail・BibTeX・DOI などへのリンク（[[info:…]] など）を使うなら、ここに足す（例: '(ol-info)）
+(setq org-modules nil)
+
 ;; key
 (with-eval-after-load 'org
   ;; (define-key org-mode-map (kbd "S-<up>") 'windmove-up)

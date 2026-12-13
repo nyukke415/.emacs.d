@@ -67,6 +67,93 @@
   ;; macOS の ls は GNU の長いオプションを使えない（dired は ls-lisp を使うので念のため）
   (setq dired-use-ls-dired nil))
 
+;; クリップボードの画像 ################
+(defvar my/clipboard-image-commands
+  '((:program "pngpaste" :args ("-") :install "Mac: brew install pngpaste")
+    (:program "wl-paste" :args ("--no-newline" "--type" "image/png") :env "WAYLAND_DISPLAY"
+     :types-args ("--list-types") :install "Wayland: wl-clipboard")
+    (:program "xclip" :args ("-selection" "clipboard" "-t" "image/png" "-o") :env "DISPLAY"
+     :types-args ("-selection" "clipboard" "-t" "TARGETS" "-o") :install "X11: xclip"))
+  "クリップボードの PNG 画像を標準出力に出すコマンド。上から順に、使えるものを使う。
+:env があれば、その環境変数があるとき（そのウィンドウシステムで動いているとき）だけ使う。
+:types-args は、クリップボードに入っている種類を 1 行ずつ出す引数（端末の Emacs で使う）。
+:install は、見つからないときに出す入れ方。")
+
+(defvar my/clipboard-image-type-regexp
+  (rx bos (or "image/" "public.png" "public.tiff" "public.jpeg" "PNG" "TIFF" "NSTIFFPboardType"))
+  "クリップボードの種類のうち、画像を表すもの（Linux は image/png など、Mac は public.png など）。")
+
+(defvar my/clipboard-text-type-regexp
+  (rx bos (or "UTF8_STRING" "STRING" "TEXT" "COMPOUND_TEXT" "text/plain"
+              "public.utf8-plain-text" "public.plain-text" "NSStringPboardType"))
+  "クリップボードの種類のうち、文字を表すもの。")
+
+(defun my/clipboard-image--usable-p (command)
+  "COMMAND（`my/clipboard-image-commands' の 1 つ）が今使えるなら t。"
+  (and (executable-find (plist-get command :program))
+       (let ((env (plist-get command :env))) (or (null env) (getenv env)))))
+
+(defun my/clipboard-image-command-available ()
+  "今使える、クリップボードの画像を取り出すコマンド。なければ nil。"
+  (seq-find #'my/clipboard-image--usable-p my/clipboard-image-commands))
+
+(defun my/clipboard-image-command ()
+  "今使える、クリップボードの画像を取り出すコマンド。なければエラー。"
+  (or (my/clipboard-image-command-available)
+      (user-error "クリップボードの画像を取り出すコマンドがありません（%s）"
+                  (mapconcat (lambda (c) (plist-get c :install)) my/clipboard-image-commands "、"))))
+
+(defun my/clipboard-image-save (file)
+  "クリップボードの PNG 画像を FILE に保存する。保存できたら t、画像がなければ nil（FILE は残さない）。"
+  (let* ((command (my/clipboard-image-command))
+         (status (apply #'call-process (plist-get command :program) nil
+                        (list (list :file file) nil) ; エラーの文はファイルに混ぜない
+                        nil (plist-get command :args))))
+    (if (and (eq status 0) (file-exists-p file)
+             (> (file-attribute-size (file-attributes file)) 0))
+        t
+      (when (file-exists-p file) (delete-file file))
+      nil)))
+
+;; クリップボードに入っている種類を調べる。GUI の Emacs は自分で、端末の Emacs はコマンドで調べる
+(defun my/clipboard--types-from-gui ()
+  "GUI の Emacs で、クリップボードの種類の名前のリストを返す。分からなければ nil。"
+  (when (display-graphic-p)
+    (let ((targets (ignore-errors (gui-get-selection 'CLIPBOARD 'TARGETS))))
+      (when (and (vectorp targets) (> (length targets) 0))
+        (mapcar (lambda (target) (format "%s" target)) targets)))))
+
+(defun my/clipboard--types-from-command ()
+  "`my/clipboard-image-commands' のコマンドで、クリップボードの種類の名前のリストを返す。分からなければ nil。"
+  (let ((command (seq-find (lambda (c) (and (plist-get c :types-args) (my/clipboard-image--usable-p c)))
+                           my/clipboard-image-commands)))
+    (when command
+      (ignore-errors
+        (apply #'process-lines-ignore-status (plist-get command :program) (plist-get command :types-args))))))
+
+(defun my/clipboard-types ()
+  "クリップボードに入っている種類の名前のリスト。調べられなければ nil。"
+  (or (my/clipboard--types-from-gui) (my/clipboard--types-from-command)))
+
+(defun my/clipboard-image-only-p ()
+  "クリップボードに画像だけ（文字はなし）が入っていれば t、そうでなければ nil、調べられなければ `unknown'。
+Excel や Word からコピーすると文字と画像の両方が入るので、そのときは文字として扱う。"
+  (let ((types (my/clipboard-types)))
+    (if (null types)
+        'unknown
+      (and (seq-some (lambda (type) (string-match-p my/clipboard-image-type-regexp type)) types)
+           (not (seq-some (lambda (type) (string-match-p my/clipboard-text-type-regexp type)) types))))))
+
+;; 1 行がとても長いファイル ################
+(defun my/so-long-or (mode)
+  "1 行がとても長いバッファなら `so-long-mode'、そうでなければ MODE にする。
+`global-so-long-mode' は MODE にしたあとで調べるので、開くときに全体を見る重いモード（web-mode など）は
+その前に固まる。そういうモードは auto-mode-alist からこれを通す。M-x so-long-revert で MODE に戻せる。"
+  (if (and (fboundp 'so-long-statistics-excessive-p) (so-long-statistics-excessive-p))
+      (progn (setq major-mode mode)     ; so-long-revert で戻す先として覚えさせる
+             (so-long-mode))
+    (funcall mode)))
+
 ;; 大きいファイル ################
 (defvar my/large-file-size (* 10 1024 1024)
   "これより大きいファイル（バイト）では、ファイル全体を外に送る重い機能（textlint・Copilot・eglot）を止める。")
