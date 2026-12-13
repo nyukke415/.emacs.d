@@ -92,9 +92,10 @@
   ;; 右上のボタンで「980px」と「横幅いっぱい」を切り替える（最後に選んだ方をブラウザが覚える）。
   ;; 見出しの目次は左に隠してあり、画面の左端か左上の「目次」ボタンにマウスを乗せると出る（クリックでその見出しへ飛ぶ）。
   ;; 「目次」ボタンをクリックすると出しっぱなしにする / 戻す（最後の状態をブラウザが覚える）。
+  ;; 目次では、今読んでいる見出し（画面の上のほうにある最後の見出し）に色が付く。
   ;; Mermaid は暗い色で、自分では描かせず更新のたびに描く
   (markdown-preview-script-oninit
-   "document.head.insertAdjacentHTML('beforeend', '<style>html,body{margin:0;background:#0d1117}.markdown-body{box-sizing:border-box;max-width:980px;margin:0 auto;padding:45px}body.my-wide .markdown-body{max-width:none}.markdown-body ul.task-list{list-style:none;padding-left:2em}.markdown-body ul.task-list input{width:1em;height:1em;vertical-align:-.15em;margin:0 .5em 0 -1.5em}.markdown-body pre.mermaid{background:transparent;text-align:center}#my-width-toggle,#my-toc-toggle{position:fixed;top:8px;z-index:10;padding:4px 10px;font-size:12px;color:#c9d1d9;background:#21262d;border:1px solid #30363d;border-radius:6px;cursor:pointer;opacity:.6}#my-width-toggle{right:8px}#my-toc-toggle{left:8px}#my-width-toggle:hover,#my-toc-toggle:hover{opacity:1}#my-toc{position:fixed;top:0;left:0;bottom:0;z-index:9;width:260px;overflow-y:auto;box-sizing:border-box;padding:44px 8px 24px;background:#010409;border-right:1px solid #30363d;font-size:13px;line-height:1.5;transform:translateX(-100%);transition:transform .15s}#my-toc-edge{position:fixed;top:0;left:0;bottom:0;width:10px;z-index:8}body.my-toc-open #my-toc,#my-toc:hover,#my-toc-toggle:hover ~ #my-toc,#my-toc-edge:hover ~ #my-toc{transform:none}body.my-toc-open{padding-left:260px}body.my-toc-open #my-toc-toggle{opacity:1;border-color:#8b949e}#my-toc a{display:block;padding:2px 8px;border-radius:4px;color:#9198a1;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#my-toc a:hover{color:#f0f6fc;background:#21262d}#my-toc a.my-toc-h1{color:#f0f6fc;font-weight:600}#my-toc a.my-toc-h2{padding-left:18px}#my-toc a.my-toc-h3{padding-left:30px}#my-toc a.my-toc-h4,#my-toc a.my-toc-h5,#my-toc a.my-toc-h6{padding-left:42px}#my-toc .my-toc-empty{color:#6e7681;padding:2px 8px}</style>');
+   "document.head.insertAdjacentHTML('beforeend', '<style>html,body{margin:0;background:#0d1117}.markdown-body{box-sizing:border-box;max-width:980px;margin:0 auto;padding:45px}body.my-wide .markdown-body{max-width:none}.markdown-body ul.task-list{list-style:none;padding-left:2em}.markdown-body ul.task-list input{width:1em;height:1em;vertical-align:-.15em;margin:0 .5em 0 -1.5em}.markdown-body pre.mermaid{background:transparent;text-align:center}#my-width-toggle,#my-toc-toggle{position:fixed;top:8px;z-index:10;padding:4px 10px;font-size:12px;color:#c9d1d9;background:#21262d;border:1px solid #30363d;border-radius:6px;cursor:pointer;opacity:.6}#my-width-toggle{right:8px}#my-toc-toggle{left:8px}#my-width-toggle:hover,#my-toc-toggle:hover{opacity:1}#my-toc{position:fixed;top:0;left:0;bottom:0;z-index:9;width:260px;overflow-y:auto;box-sizing:border-box;padding:44px 8px 24px;background:#010409;border-right:1px solid #30363d;font-size:13px;line-height:1.5;transform:translateX(-100%);transition:transform .15s}#my-toc-edge{position:fixed;top:0;left:0;bottom:0;width:10px;z-index:8}body.my-toc-open #my-toc,#my-toc:hover,#my-toc-toggle:hover ~ #my-toc,#my-toc-edge:hover ~ #my-toc{transform:none}body.my-toc-open{padding-left:260px}body.my-toc-open #my-toc-toggle{opacity:1;border-color:#8b949e}#my-toc a{display:block;padding:2px 8px;border-radius:4px;color:#9198a1;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#my-toc a:hover{color:#f0f6fc;background:#21262d}#my-toc a.my-toc-h1{color:#f0f6fc;font-weight:600}#my-toc a.my-toc-h2{padding-left:18px}#my-toc a.my-toc-h3{padding-left:30px}#my-toc a.my-toc-h4,#my-toc a.my-toc-h5,#my-toc a.my-toc-h6{padding-left:42px}#my-toc .my-toc-empty{color:#6e7681;padding:2px 8px}#my-toc a.my-toc-active{color:#f0f6fc;background:#1f6feb33;box-shadow:inset 2px 0 0 #2f81f7}</style>');
 document.addEventListener('DOMContentLoaded', function () {
   var b = document.createElement('button');
   b.id = 'my-width-toggle';
@@ -130,11 +131,21 @@ document.addEventListener('DOMContentLoaded', function () {
   setToc(pinned);
   window.myBuildToc();
 });
+// <base> で相対パスの基準を md のフォルダにしているので、ページ内のリンク（#見出し）はここで飛ばす
+document.addEventListener('click', function (e) {
+  var a = e.target.closest ? e.target.closest('a') : null;
+  var href = a ? a.getAttribute('href') : null;
+  if (!href || href.charAt(0) !== '#') { return; }
+  e.preventDefault();
+  var el = href.length > 1 ? document.getElementById(decodeURIComponent(href.slice(1))) : null;
+  if (el) { el.scrollIntoView({behavior: 'smooth', block: 'start'}); }
+});
 window.myBuildToc = function () {
   var toc = document.getElementById('my-toc');
   if (!toc) { return; }
   toc.innerHTML = '';
   var hs = document.querySelectorAll('#markdown-body h1, #markdown-body h2, #markdown-body h3, #markdown-body h4, #markdown-body h5, #markdown-body h6');
+  window.myTocItems = [];
   [].forEach.call(hs, function (h) {
     var a = document.createElement('a');
     a.href = '#';
@@ -143,9 +154,38 @@ window.myBuildToc = function () {
     a.className = 'my-toc-' + h.tagName.toLowerCase();
     a.onclick = function (e) { e.preventDefault(); h.scrollIntoView({behavior: 'smooth', block: 'start'}); };
     toc.appendChild(a);
+    window.myTocItems.push([h, a]);
   });
   if (hs.length === 0) { toc.innerHTML = '<div class=my-toc-empty>見出しがありません</div>'; }
+  window.myTocActive = null;
+  window.myUpdateTocActive();
 };
+// 目次で、今読んでいるところ（画面の上のほうにある最後の見出し）に色を付け、目次の中で見える位置に出す
+window.myUpdateTocActive = function () {
+  var items = window.myTocItems || [];
+  if (items.length === 0) { return; }
+  var cur = items[0];
+  var atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+  for (var i = 0; i < items.length; i++) {
+    if (items[i][0].getBoundingClientRect().top <= 80) { cur = items[i]; } else { break; }
+  }
+  if (atBottom) { cur = items[items.length - 1]; } // 最後まで読んだら最後の見出し
+  if (window.myTocActive === cur[1]) { return; }
+  if (window.myTocActive) { window.myTocActive.classList.remove('my-toc-active'); }
+  window.myTocActive = cur[1];
+  cur[1].classList.add('my-toc-active');
+  var toc = document.getElementById('my-toc'), a = cur[1];
+  if (a.offsetTop < toc.scrollTop + 40 || a.offsetTop > toc.scrollTop + toc.clientHeight - 40) {
+    toc.scrollTop = a.offsetTop - toc.clientHeight / 3;
+  }
+};
+window.myTocTick = false;
+window.addEventListener('scroll', function () {
+  if (window.myTocTick) { return; }
+  window.myTocTick = true;
+  requestAnimationFrame(function () { window.myTocTick = false; window.myUpdateTocActive(); });
+});
+window.addEventListener('resize', function () { window.myUpdateTocActive(); });
 if (window.mermaid) { mermaid.initialize({startOnLoad: false, theme: 'dark'}); }")
   ;; 更新のたびに目次を作り直し、コードに色を付け、Mermaid の図を描く
   ;; （pandoc は <pre class=\"mermaid\"><code>…</code></pre> を出す。図は 1 つずつ順に、更新ごとに違う id で描く。
@@ -160,7 +200,7 @@ if (window.mermaid) {
     return p.then(function () { return mermaid.render('my-mermaid-' + n + '-' + i, src); })
             .then(function (r) { el.innerHTML = r.svg; })
             .catch(function (e) { el.textContent = src + String.fromCharCode(10, 10) + e; });
-  }, Promise.resolve());
+  }, Promise.resolve()).then(function () { if (window.myUpdateTocActive) { window.myUpdateTocActive(); } });
 }")
   :config
   (my/markdown-preview-setup)
@@ -180,11 +220,16 @@ if (window.mermaid) {
 (defvar-local my/markdown-preview-tmp nil "pandoc に渡す一時ファイル。")
 
 (defun my/markdown-preview-cleanup (&rest _)
-  "プレビューを止めたときやバッファを閉じたときに、変換中の pandoc を止め、一時ファイルを消す。"
+  "プレビューを止めたときやバッファを閉じたときに、変換中の pandoc を止め、一時ファイルとページを消す。"
   (when (process-live-p my/markdown-preview-process)
     (delete-process my/markdown-preview-process))
   (when (and my/markdown-preview-tmp (file-exists-p my/markdown-preview-tmp))
     (delete-file my/markdown-preview-tmp))
+  ;; 一時フォルダに置いたページ（元の関数は md のフォルダのものしか消さない）
+  (when (and (local-variable-p 'markdown-preview-file-name)
+             (file-name-absolute-p markdown-preview-file-name)
+             (file-exists-p markdown-preview-file-name))
+    (delete-file markdown-preview-file-name))
   (setq my/markdown-preview-tmp nil
         my/markdown-preview-sent-tick nil
         my/markdown-preview-sent-line nil))
@@ -272,6 +317,90 @@ if (window.mermaid) {
   (advice-add 'markdown-preview--send-preview-to :override #'my/markdown-preview-send-preview-to)
   (advice-add 'markdown-preview--send-preview :override #'my/markdown-preview-send-preview)
   (advice-add 'markdown-preview--stop :after #'my/markdown-preview-cleanup))
+
+;; 複数のファイルを同時にプレビューする ################
+;; 元は、プレビューのページを md と同じフォルダの .markdown-preview.html 1 つに書くので、
+;; 同じフォルダの md を 2 つプレビューすると両方のタブに後のほうが出る（片方を止めるとページも消える）。
+;; また、手を止めたら送るタイマーを全部のバッファで 1 つの変数に入れるので、
+;; 1 つ止めると最後に始めたファイルの更新が止まり、止めたファイルのタイマーは残る。
+;; ページは md ごとに別のファイルにして OS の一時フォルダ（`temporary-file-directory'。Linux は /tmp、
+;; Mac はユーザーごとの一時フォルダ）にまとめ、タイマーはバッファごとに持つ。
+;; 一時フォルダが使えないときは md と同じフォルダに置く。
+;; ページが別のフォルダにあっても md の相対パスの画像やリンクが出るように、ページに <base> で md のフォルダを書く
+(defun my/markdown-preview-page-dir ()
+  "プレビューのページを置く一時フォルダ。作れなければ nil。"
+  (let ((dir (expand-file-name (format "emacs-markdown-preview-%d/" (user-uid)) temporary-file-directory)))
+    (condition-case nil
+        (progn (unless (file-directory-p dir)
+                 (make-directory dir t)
+                 (set-file-modes dir #o700))   ; 自分だけが読めるようにする
+               (and (file-writable-p dir) dir))
+      (error nil))))
+
+(defun my/markdown-preview-per-buffer (&rest _)
+  (let* ((key (or buffer-file-name (buffer-name)))
+         (name (format "markdown-preview-%s-%s.html"
+                       (replace-regexp-in-string "[^[:alnum:]_.-]" "_" (file-name-base key))
+                       (substring (md5 key) 0 8)))
+         (dir (my/markdown-preview-page-dir)))
+    (setq-local markdown-preview-file-name
+                (if dir (expand-file-name name dir) (concat "." name))))
+  (setq-local markdown-preview--idle-timer nil))
+
+(defun my/markdown-preview-add-base (preview-uuid preview-file)
+  "書き出したページ PREVIEW-FILE に、相対パスの基準（md のフォルダ）を書き足す。"
+  (require 'url-util)
+  (let ((base (if (eq markdown-preview-auto-open 'http)
+                  (format "/mdp/%s/" preview-uuid) ; http のときはサーバーが md のフォルダから返す
+                (url-encode-url (concat "file://" (expand-file-name default-directory))))))
+    (with-temp-file preview-file
+      (insert-file-contents preview-file)
+      (when (re-search-forward "<head[^>]*>" nil t)
+        (insert "\n<base href=\"" base "\">")))))
+
+;; http で開くとき（手元に CSS などがないとき）のサーバー。
+;; 元は、ページのファイル名をそのとき表示中のバッファで決め、画像などは最初にプレビューを始めた md のフォルダから探す。
+;; ページはブラウザが指定したプレビュー（uuid）のものを返し、/mdp/<uuid>/ の下はその md のフォルダから返す
+(defun my/markdown-preview-buffer-of (uuid)
+  (let ((name (and uuid (gethash uuid markdown-preview--preview-buffers))))
+    (and name (get-buffer name))))
+
+(defun my/markdown-preview-http-handler (request)
+  (require 'url-util)
+  (let* ((process (slot-value request 'process))
+         (headers (slot-value request 'headers))
+         (path (substring (cdr (assoc :GET headers)) 1)))
+      (cond
+       ((string= path "")
+        (let ((buf (my/markdown-preview-buffer-of (markdown-preview--parse-uuid headers))))
+          (if buf
+              (ws-send-file process (with-current-buffer buf
+                                      (expand-file-name markdown-preview-file-name default-directory)))
+            (ws-send-404 process))))
+       ((string= path "favicon.ico")
+        (ws-send-file process (expand-file-name path markdown-preview--home-dir)))
+       ((string-match "\\`mdp/\\([-0-9a-f]+\\)/\\(.*\\)\\'" path)
+        (let* ((buf (my/markdown-preview-buffer-of (match-string 1 path)))
+               (file (and buf (expand-file-name
+                               (decode-coding-string (url-unhex-string (match-string 2 path)) 'utf-8)
+                               (buffer-local-value 'default-directory buf)))))
+          (if (and file (file-regular-p file))
+              (ws-send-file process file)
+            (ws-send-404 process))))
+       (t (ws-send-404 process)))))
+
+(defun my/markdown-preview-start-http-server (port)
+  (unless markdown-preview--http-server
+    (advice-add 'make-network-process :filter-args #'markdown-preview--fix-network-process-wait)
+    (unwind-protect
+        (setq markdown-preview--http-server
+              (ws-start #'my/markdown-preview-http-handler port nil :host markdown-preview-http-host))
+      (advice-remove 'make-network-process #'markdown-preview--fix-network-process-wait))))
+
+(with-eval-after-load 'markdown-preview-mode
+  (advice-add 'markdown-preview--start :before #'my/markdown-preview-per-buffer)
+  (advice-add 'markdown-preview--read-preview-template :after #'my/markdown-preview-add-base)
+  (advice-add 'markdown-preview--start-http-server :override #'my/markdown-preview-start-http-server))
 
 ;; C-c C-c でプレビューを出す / 止める（markdown-mode の C-c C-c で始まるメニューの代わり）
 (with-eval-after-load 'markdown-mode
