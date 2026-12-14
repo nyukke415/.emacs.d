@@ -18,6 +18,23 @@
 (defvar my/note-file "~/note.org"
   "F8 で開くメモのファイル。")
 
+(defvar my/temp-directory temporary-file-directory
+  "この設定で作る一時ファイルを置くフォルダ。
+プレビューのページや、貼り付けた画像の途中のファイルなどを置く。
+既定は OS の一時フォルダ（`temporary-file-directory'）。
+Linux は /tmp、Mac はユーザーごとの /var/folders/…。")
+
+(defun my/temp-directory ()
+  "`my/temp-directory' の絶対パス（末尾に /）。なければ作る。"
+  (let ((dir (file-name-as-directory (expand-file-name my/temp-directory))))
+    (make-directory dir t)
+    dir))
+
+(defun my/make-temp-file (prefix &optional dir-flag suffix)
+  "`my/temp-directory' に一時ファイルを作る（引数は `make-temp-file' と同じ）。"
+  (let ((temporary-file-directory (my/temp-directory)))
+    (make-temp-file prefix dir-flag suffix)))
+
 ;; 外部コマンド
 (defvar my/open-command
   (cond (my/mac-p "open")

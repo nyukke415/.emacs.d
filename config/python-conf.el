@@ -1,9 +1,9 @@
 ;; Python: eglot + pyright ################
 ;; pyright は npm で入れる（npm config set prefix ~/.local; npm install -g pyright）
-(require 'eglot)
-
-(add-to-list 'eglot-server-programs
-             '((python-mode python-ts-mode) . ("pyright-langserver" "--stdio")))
+;; eglot は最初に Python のファイルを開いたときに読み込む（eglot-ensure で読み込まれる。起動時に読むと 0.05 秒）
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs
+               '((python-mode python-ts-mode) . ("pyright-langserver" "--stdio"))))
 
 (defun my/eglot-ensure-maybe ()
   "大きいファイルでなければ eglot を使う（ファイル全体を pyright に送って解析させるため）。"
@@ -16,11 +16,12 @@
 ;; 大きいファイルはつながないようにする。自分で M-x eglot や eglot-ensure を呼んだバッファはつなぐ
 (defvar-local my/eglot-allow-large nil "大きいファイルでも eglot をつなぐなら t。")
 (defun my/eglot-allow-large (&rest _) (setq my/eglot-allow-large t))
-(advice-add 'eglot :before #'my/eglot-allow-large)
+(advice-add 'eglot :before #'my/eglot-allow-large)        ; 読み込む前でも付けられる（autoload）
 (advice-add 'eglot-ensure :before #'my/eglot-allow-large)
 (defun my/eglot-skip-large-p (&rest _)
   (and (my/large-buffer-p) (not my/eglot-allow-large)))
-(advice-add 'eglot--maybe-activate-editing-mode :before-until #'my/eglot-skip-large-p)
+(with-eval-after-load 'eglot              ; 中の関数なので、読み込んでから付ける
+  (advice-add 'eglot--maybe-activate-editing-mode :before-until #'my/eglot-skip-large-p))
 
 ;; flymake のエラー間を移動（C-c C-p の run-python は M-x で呼ぶ）
 (with-eval-after-load 'python

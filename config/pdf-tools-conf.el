@@ -3,10 +3,13 @@
   (interactive)
   (my/open-with-os (buffer-file-name)))
 
+;; pdf-tools は最初に PDF を開いたときに読み込む（起動のたびに準備すると 0.08 秒かかる）
 (use-package pdf-tools
   :ensure t
+  :defer t
+  :init
+  (pdf-loader-install)
   :config
-  (pdf-tools-install)
   ;; (add-hook 'pdf-view-mode-hook (lambda() (nlinum-mode -1)))
   (setq pdf-annot-activate-created-annotations t)
   (setq pdf-view-resize-factor 1.1)

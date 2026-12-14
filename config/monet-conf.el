@@ -10,10 +10,13 @@
 ;;         Monet の操作は C-c m（l: 一覧、q: 止める）
 ;; Terminator で開いていたころの起動は C-F6 に残してある（Terminator が入っているときだけ）
 
+;; eat・monet・claude-code は起動には要らないので、起動後に手が空いたときに読み込む（init.el の
+;; `my/preload-when-idle'。合わせて 0.06 秒）。それより先に F6 や C-c c を押したら、そのときに読み込む
+
 ;; MELPA にないので GitHub から入れる（なければ起動時に自動で入る）
 (use-package monet
   :vc (:url "https://github.com/stevemolitor/monet" :rev :newest)
-  :demand t
+  :defer t
   :custom
   ;; 変更案を元のバッファの中に出す（別バッファの +/- 表示にするなら monet-simple-diff-tool / monet-simple-diff-cleanup-tool、
   ;; 左右に並べるなら monet-ediff-tool / monet-ediff-cleanup-tool）
@@ -25,18 +28,21 @@
 
 ;; Emacs Lisp だけで動くターミナル（ビルド不要）
 (use-package eat
-  :ensure t)
+  :ensure t
+  :defer t)
 
 (use-package claude-code
   :vc (:url "https://github.com/stevemolitor/claude-code.el" :rev :newest)
-  :demand t
-  :after (monet eat)
+  :defer t
   :bind-keymap ("C-c c" . claude-code-command-map)
   :custom
   (claude-code-terminal-backend 'eat)
   ;; auto mode だと編集の許可を求めず、変更案が Emacs に出ないので通常のモードで始める
   (claude-code-program-switches '("--permission-mode" "manual"))
   :config
+  ;; Claude を起動すると Monet をつなぎ、eat の中で動かすので、先に読み込んでおく
+  (require 'monet)
+  (require 'eat)
   ;; 画面崩れ対策（Claude のバッファだけ）
   (add-hook 'claude-code-start-hook #'my/claude-fix-ambiguous-width)
   ;; カーソル行の色付け（style.el の global-hl-line-mode）を止める。
@@ -338,6 +344,7 @@
 (defun my/claude-start-terminator ()
   "今のプロジェクト（なければ今のディレクトリ）で Monet をつなぐ準備をし、Claude Code を Terminator で開く。"
   (interactive)
+  (require 'monet)
   (let* ((context (monet--get-session-context))
          (key (monet--make-unique-key (car context)))
          (dir (cdr context))
@@ -355,6 +362,7 @@
     (message "Claude Code を %s で開きました（port %d）" dir port)))
 
 (bind-key* "<f6>" #'my/claude-toggle)
+(my/preload-when-idle 'eat 'monet 'claude-code)
 ;; Terminator があるとき（Linux）だけ使う
 (when (executable-find "terminator")
   (bind-key* "C-<f6>" #'my/claude-start-terminator))

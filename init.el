@@ -1,3 +1,43 @@
+;; 起動を速くする ################
+;; 起動中は設定やパッケージの読み込みで使い捨てのメモリを大量に使うので、
+;; ふだんの間隔だとガベージコレクションが何度も走る（起動 0.6 秒のうち 0.24 秒）。
+;; 起動の間だけ間隔をとても広げ、起動が終わったらふだんの間隔にする
+(defvar my/gc-cons-threshold-normal (* 10 gc-cons-threshold)
+  "ふだん（起動後）のガベージコレクションの間隔。Emacs の既定（約 800KB）の 10 倍にして GC を減らす。")
+(defvar my/gc-cons-threshold-startup (* 1024 1024 1024)
+  "起動中のガベージコレクションの間隔（1GB。起動中に使うメモリより十分大きい、有限の値）。")
+(setq gc-cons-threshold my/gc-cons-threshold-startup)
+(defun my/restore-gc-cons-threshold ()
+  (setq gc-cons-threshold my/gc-cons-threshold-normal))
+(add-hook 'emacs-startup-hook #'my/restore-gc-cons-threshold)
+
+;; 起動してすぐには使わないパッケージは、起動後に手が空いたときに 1 つずつ読み込む
+;; （設定ファイルで (my/preload-when-idle 'パッケージ) と書く。使ったときにまだなら、そのときに読み込まれる）
+(defvar my/idle-preload-delay 1.0 "起動後、何秒手が空いたら読み込み始めるか。")
+(defvar my/idle-preload-step 0.2 "1 つ読み込んだあと、次を読み込むまでに空ける秒数。")
+(defvar my/idle-preload-queue nil "起動後に読み込むパッケージ（読み込む順）。")
+
+(defun my/preload-when-idle (&rest features)
+  "FEATURES を、起動後に手が空いたときに読み込む。"
+  (setq my/idle-preload-queue (append my/idle-preload-queue features)))
+
+(defun my/idle-preload--schedule (seconds)
+  "SECONDS 秒手が空いたら、次のパッケージを読み込む（今すでに手が空いていれば、そこから数える）。"
+  (run-with-idle-timer (time-add (or (current-idle-time) 0) seconds) nil #'my/idle-preload-next))
+
+(defun my/idle-preload-next ()
+  "待っているパッケージを 1 つ読み込み、残りがあれば次の空き時間を待つ。"
+  (when my/idle-preload-queue
+    (let ((feature (pop my/idle-preload-queue)))
+      (with-demoted-errors "起動後の読み込みに失敗しました: %S"
+        (require feature)))
+    (when my/idle-preload-queue
+      (my/idle-preload--schedule my/idle-preload-step))))
+
+(defun my/idle-preload-start ()
+  (my/idle-preload--schedule my/idle-preload-delay))
+(add-hook 'emacs-startup-hook #'my/idle-preload-start)
+
 ;; package ################
 (require 'package)
 
@@ -77,6 +117,7 @@
 (load "yatex-mode")
 (load "company-mode")
 (load "my-web-mode")
+(load "json-conf")
 (load "shell-script-mode")
 (load "my-go-mode")
 (load "python-conf")

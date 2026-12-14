@@ -76,8 +76,8 @@
 ;; 差分を作って並べる ################
 (defun my/inline-diff--lines (old new)
   "OLD と NEW の差分を、(種類 . 行) の並びで返す。種類は same / removed / added。"
-  (let ((old-file (make-temp-file "claude-old"))
-        (new-file (make-temp-file "claude-new"))
+  (let ((old-file (my/make-temp-file "claude-old"))
+        (new-file (my/make-temp-file "claude-new"))
         (nl (lambda (s) (if (string-suffix-p "\n" s) s (concat s "\n")))))
     (unwind-protect
         (progn

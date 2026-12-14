@@ -12,9 +12,7 @@
 (dolist (pattern my/web-mode-file-patterns)
   (add-to-list 'auto-mode-alist (cons pattern #'my/web-mode-maybe)))
 
-;; JSON は web-mode だと開くときにファイル全体に色を付けて遅い（46MB で 17 秒、改行のない JSON は固まる）。
-;; Emacs 標準の js-json-mode にする（インデント幅は js-mode.el の js-indent-level）
-(add-to-list 'auto-mode-alist '("\\.json\\'" . js-json-mode))
+;; JSON は json-conf.el
 
 ;; indent
 (setq web-mode-markup-indent-offset 2)

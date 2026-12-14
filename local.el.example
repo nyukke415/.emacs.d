@@ -16,5 +16,8 @@
 ;;       ns-command-modifier 'meta
 ;;       ns-alternate-modifier 'super)
 
+;; この設定で作る一時ファイルを置くフォルダ（既定は OS の一時フォルダ。Linux は /tmp、Mac は /var/folders/…）
+;; (setq my/temp-directory "~/.cache/emacs-tmp/")
+
 ;; 大きいファイルとみなす大きさ（これより大きいと textlint・Copilot・eglot を止める。既定は 10MB）
 ;; (setq my/large-file-size (* 20 1024 1024))

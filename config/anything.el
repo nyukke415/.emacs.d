@@ -79,8 +79,7 @@
 (setq-default indent-tabs-mode nil)
 
 
-;; GCを減らして軽くする
-(setq gc-cons-threshold (* 10 gc-cons-threshold))
+;; GC の間隔は init.el の先頭（起動中と起動後で変える）
 
 ;; 選択領域を入力で置き換える
 (delete-selection-mode 1)

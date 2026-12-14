@@ -66,16 +66,32 @@
   "ブラウザが Emacs から受け取ったときの処理。中身が来たら書き換え、位置が来たらすぐそこへスクロールする。
 位置は、見出しで合わせられればそれを使い、合わせられなければファイルの何 % あたりかで決める。")
 
+(defconst my/markdown-preview-template-rewrites
+  `(;; 元は、受け取るたびにページ全体を書き換えて 0.6 秒かけてスクロールする
+    ("受け取りの処理"
+     "\\$(\"#markdown-body\").html(.*\n.*\n.*animate.*\n *\\${MD_JS_ONUPDATE}"
+     ,my/markdown-preview-onmessage)
+    ;; プレビューから Emacs へ送れるように（見出しをクリックしたとき）、接続をページの JS から使えるようにする
+    ("ブラウザから Emacs への送信"
+     ,(regexp-quote "var socket = new WebSocket(")
+     "var socket = window.myPreviewSocket = new WebSocket("))
+  "プレビューの雛形の書き換え。(説明 正規表現 置き換える文字列) のリスト。")
+
+(defun my/markdown-preview--rewrite-template ()
+  "今のバッファ（雛形）に `my/markdown-preview-template-rewrites' を当てる。見つからないものは元のままにする。"
+  (dolist (rewrite my/markdown-preview-template-rewrites)
+    (goto-char (point-min))
+    (if (re-search-forward (nth 1 rewrite) nil t)
+        (replace-match (nth 2 rewrite) t t)
+      (message "プレビューの雛形が想定と違うので、%s は元のままにしました" (nth 0 rewrite)))))
+
 (defun my/markdown-preview-make-template (base)
-  "雛形 BASE の受け取りの処理を `my/markdown-preview-onmessage' に差し替えた雛形を作り、そのファイル名を返す。
-元の雛形は、受け取るたびにページ全体を書き換えて 0.6 秒かけてスクロールする。"
+  "雛形 BASE を書き換えた雛形を作り、そのファイル名を返す。"
   (let ((file (expand-file-name "preview-template.html" my/markdown-preview-assets-dir)))
     (make-directory my/markdown-preview-assets-dir t)
     (with-temp-file file
       (insert-file-contents base)
-      (if (re-search-forward "\\$(\"#markdown-body\").html(.*\n.*\n.*animate.*\n *\\${MD_JS_ONUPDATE}" nil t)
-          (replace-match my/markdown-preview-onmessage t t)
-        (message "プレビューの雛形が想定と違うので、受け取りの処理は元のままにしました")))
+      (my/markdown-preview--rewrite-template))
     file))
 
 (defun my/markdown-preview-setup (&rest _)
@@ -147,11 +163,23 @@ document.addEventListener('click', function (e) {
   if (!href || href.charAt(0) !== '#') { return; }
   e.preventDefault();
   var el = href.length > 1 ? document.getElementById(decodeURIComponent(href.slice(1))) : null;
-  if (el) { el.scrollIntoView({behavior: 'smooth', block: 'start'}); }
+  if (el) { el.scrollIntoView({behavior: 'smooth', block: 'start'}); window.mySendJump(el); }
 });
-window.myHeadings = function () {
-  return document.querySelectorAll('#markdown-body h1, #markdown-body h2, #markdown-body h3, #markdown-body h4, #markdown-body h5, #markdown-body h6');
+window.myHeadingSelector = '#markdown-body h1, #markdown-body h2, #markdown-body h3, #markdown-body h4, #markdown-body h5, #markdown-body h6';
+window.myHeadings = function () { return document.querySelectorAll(window.myHeadingSelector); };
+// 見出し H へ Emacs のカーソルも移すように頼む（合図と uuid は Emacs が window.myPreviewConfig に書いたもの）
+window.mySendJump = function (h) {
+  var hs = window.myHeadings(), k = Array.prototype.indexOf.call(hs, h), ws = window.myPreviewSocket;
+  var config = window.myPreviewConfig || {};
+  if (k < 0 || !ws || ws.readyState !== 1 || !config.jumpPrefix || !config.uuid) { return; }
+  ws.send(config.jumpPrefix + ' ' + config.uuid + ' ' + k + ' ' + hs.length);
 };
+// 見出しをクリックしたら（文字を選んだときやリンクを押したときは除く）
+document.addEventListener('click', function (e) {
+  var h = e.target.closest ? e.target.closest(window.myHeadingSelector) : null;
+  if (!h || e.target.closest('a') || !window.getSelection().isCollapsed) { return; }
+  window.mySendJump(h);
+});
 window.myBuildToc = function () {
   var toc = document.getElementById('my-toc');
   if (!toc) { return; }
@@ -164,7 +192,7 @@ window.myBuildToc = function () {
     a.textContent = h.textContent;
     a.title = h.textContent;
     a.className = 'my-toc-' + h.tagName.toLowerCase();
-    a.onclick = function (e) { e.preventDefault(); h.scrollIntoView({behavior: 'smooth', block: 'start'}); };
+    a.onclick = function (e) { e.preventDefault(); h.scrollIntoView({behavior: 'smooth', block: 'start'}); window.mySendJump(h); };
     toc.appendChild(a);
     window.myTocItems.push([h, a]);
   });
@@ -262,6 +290,15 @@ if (window.mermaid) {
         my/markdown-preview-sent-tick nil
         my/markdown-preview-sent-line nil))
 (add-hook 'kill-buffer-hook #'my/markdown-preview-cleanup)
+
+(defun my/markdown-preview-cleanup-all ()
+  "Emacs を終えるときに、全部のバッファのプレビューの一時ファイルとページを消す
+（Emacs を終えるときは、バッファを閉じたときの処理が走らない）。"
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer
+      (when (or my/markdown-preview-tmp (bound-and-true-p markdown-preview-mode))
+        (my/markdown-preview-cleanup)))))
+(add-hook 'kill-emacs-hook #'my/markdown-preview-cleanup-all)
 
 ;; 見出しを探す ################
 ;; プレビューのスクロール位置と、大きいファイル用の軽いモードの見出し一覧（C-c C-j）で使う。
@@ -445,7 +482,7 @@ PREVIOUS は直前に見つけた見出し（同じ行を二度数えないた�
     (delete-process my/markdown-preview-process))
   ;; 中身は一時ファイルで渡す（パイプで渡すと、pandoc が読み終わるまで Emacs が待たされる）
   (let* ((tmp (or my/markdown-preview-tmp
-                  (setq my/markdown-preview-tmp (make-temp-file "markdown-preview-" nil ".md"))))
+                  (setq my/markdown-preview-tmp (my/make-temp-file "markdown-preview-" nil ".md"))))
          (_ (let ((coding-system-for-write 'utf-8))
               (write-region nil nil tmp nil 'silent)))
          (out (generate-new-buffer " *markdown-preview-output*"))
@@ -494,19 +531,19 @@ PREVIOUS は直前に見つけた見出し（同じ行を二度数えないた�
 ;; 同じフォルダの md を 2 つプレビューすると両方のタブに後のほうが出る（片方を止めるとページも消える）。
 ;; また、手を止めたら送るタイマーを全部のバッファで 1 つの変数に入れるので、
 ;; 1 つ止めると最後に始めたファイルの更新が止まり、止めたファイルのタイマーは残る。
-;; ページは md ごとに別のファイルにして OS の一時フォルダ（`temporary-file-directory'。Linux は /tmp、
-;; Mac はユーザーごとの一時フォルダ）にまとめ、タイマーはバッファごとに持つ。
+;; ページは md ごとに別のファイルにして一時フォルダ（`my/temp-directory'。既定は OS の一時フォルダで、
+;; Linux は /tmp、Mac はユーザーごとの一時フォルダ。local.el で変えられる）にまとめ、タイマーはバッファごとに持つ。
 ;; 一時フォルダが使えないときは md と同じフォルダに置く。
 ;; ページが別のフォルダにあっても md の相対パスの画像やリンクが出るように、ページに <base> で md のフォルダを書く
 (defun my/markdown-preview-page-dir ()
   "プレビューのページを置く一時フォルダ。作れなければ nil。"
-  (let ((dir (expand-file-name (format "emacs-markdown-preview-%d/" (user-uid)) temporary-file-directory)))
-    (condition-case nil
-        (progn (unless (file-directory-p dir)
-                 (make-directory dir t)
-                 (set-file-modes dir #o700))   ; 自分だけが読めるようにする
-               (and (file-writable-p dir) dir))
-      (error nil))))
+  (condition-case nil
+      (let ((dir (expand-file-name (format "emacs-markdown-preview-%d/" (user-uid)) (my/temp-directory))))
+        (unless (file-directory-p dir)
+          (make-directory dir t)
+          (set-file-modes dir #o700))     ; 自分だけが読めるようにする
+        (and (file-writable-p dir) dir))
+    (error nil)))
 
 (defun my/markdown-preview-per-buffer (&rest _)
   (let* ((key (or buffer-file-name (buffer-name)))
@@ -518,16 +555,32 @@ PREVIOUS は直前に見つけた見出し（同じ行を二度数えないた�
                 (if dir (expand-file-name name dir) (concat "." name))))
   (setq-local markdown-preview--idle-timer nil))
 
-(defun my/markdown-preview-add-base (preview-uuid preview-file)
-  "書き出したページ PREVIEW-FILE に、相対パスの基準（md のフォルダ）を書き足す。"
+(defun my/markdown-preview--base-href (preview-uuid)
+  "相対パスの基準（md のフォルダ）の URL。"
   (require 'url-util)
-  (let ((base (if (eq markdown-preview-auto-open 'http)
-                  (format "/mdp/%s/" preview-uuid) ; http のときはサーバーが md のフォルダから返す
-                (url-encode-url (concat "file://" (expand-file-name default-directory))))))
-    (with-temp-file preview-file
-      (insert-file-contents preview-file)
-      (when (re-search-forward "<head[^>]*>" nil t)
-        (insert "\n<base href=\"" base "\">")))))
+  (if (eq markdown-preview-auto-open 'http)
+      (format "/mdp/%s/" preview-uuid)  ; http のときはサーバーが md のフォルダから返す
+    (url-encode-url (concat "file://" (expand-file-name default-directory)))))
+
+(defun my/markdown-preview--page-config (preview-uuid)
+  "ページの JS に渡す値（window.myPreviewConfig）。"
+  `((uuid . ,preview-uuid)
+    (jumpPrefix . ,my/markdown-preview-jump-prefix)))
+
+(defun my/markdown-preview--head-elements (preview-uuid)
+  "ページの <head> に書き足す要素。相対パスの基準と、ページの JS に渡す値。"
+  (require 'json)
+  (concat "\n<base href=\"" (my/markdown-preview--base-href preview-uuid) "\">"
+          "\n<script>window.myPreviewConfig = "
+          (json-encode (my/markdown-preview--page-config preview-uuid))
+          ";</script>"))
+
+(defun my/markdown-preview-add-head (preview-uuid preview-file)
+  "書き出したページ PREVIEW-FILE の <head> に `my/markdown-preview--head-elements' を書き足す。"
+  (with-temp-file preview-file
+    (insert-file-contents preview-file)
+    (when (re-search-forward "<head[^>]*>" nil t)
+      (insert (my/markdown-preview--head-elements preview-uuid)))))
 
 ;; http で開くとき（手元に CSS などがないとき）のサーバー。
 ;; 元は、ページのファイル名をそのとき表示中のバッファで決め、画像などは最初にプレビューを始めた md のフォルダから探す。
@@ -570,8 +623,81 @@ PREVIOUS は直前に見つけた見出し（同じ行を二度数えないた�
 
 (with-eval-after-load 'markdown-preview-mode
   (advice-add 'markdown-preview--start :before #'my/markdown-preview-per-buffer)
-  (advice-add 'markdown-preview--read-preview-template :after #'my/markdown-preview-add-base)
+  (advice-add 'markdown-preview--read-preview-template :after #'my/markdown-preview-add-head)
   (advice-add 'markdown-preview--start-http-server :override #'my/markdown-preview-start-http-server))
+;; プレビューで見出しをクリックすると、Emacs のカーソルもそこへ移る ################
+;; ページの JS が「合図 uuid 見出しの番号 見出しの数」を WebSocket で送る（目次やページ内リンクで見出しへ飛んだときも）。
+;; 合図と uuid は、ページの window.myPreviewConfig に書いておく（`my/markdown-preview--page-config'）。
+;; 見出しの数が Emacs で数えたのと違うとき（打っている途中で、プレビューがまだ古いときなど）は移動しない
+(defconst my/markdown-preview-jump-prefix "MDPM-Jump:" "プレビューから見出しへの移動を頼むときの合図。")
+(defvar my/markdown-preview-jump-recenter 3 "移動した見出しを、ウィンドウの上から何行目に出すか。")
+
+(defvar my/markdown-preview--upstream-on-message nil
+  "markdown-preview-mode の WebSocket サーバーの、元の受け取りの処理。")
+
+(defun my/markdown-preview--wrap-on-message (args)
+  "`websocket-server' の引数 ARGS の受け取りの処理を `my/markdown-preview-on-message' にする。
+プレビューのサーバー（`markdown-preview-ws-port'）のときだけ。元の処理は覚えておき、移動の頼み以外はそちらに渡す。"
+  (let ((port (car args)) (plist (cdr args)))
+    (if (and (boundp 'markdown-preview-ws-port) (eql port markdown-preview-ws-port)
+             (plist-get plist :on-message))
+        (progn (setq my/markdown-preview--upstream-on-message (plist-get plist :on-message))
+               (cons port (plist-put (copy-sequence plist) :on-message #'my/markdown-preview-on-message)))
+      args)))
+
+(defun my/markdown-preview-on-message (websocket frame)
+  "ブラウザから届いたものを処理する。見出しへの移動の頼みならここで、それ以外は元の処理で。"
+  (let ((text (websocket-frame-payload frame)))
+    (if (and (stringp text) (string-prefix-p my/markdown-preview-jump-prefix text))
+        (my/markdown-preview-handle-jump (substring text (length my/markdown-preview-jump-prefix)))
+      (funcall my/markdown-preview--upstream-on-message websocket frame))))
+
+(defun my/markdown-preview--parse-jump (text)
+  "「uuid 見出しの番号 見出しの数」の TEXT を (uuid 番号 数) にする。形が違えば nil。"
+  (let ((fields (split-string text)))
+    (when (and (= (length fields) 3)
+               (string-match-p "\\`[0-9]+\\'" (nth 1 fields))
+               (string-match-p "\\`[0-9]+\\'" (nth 2 fields)))
+      (list (nth 0 fields) (string-to-number (nth 1 fields)) (string-to-number (nth 2 fields))))))
+
+(defun my/markdown-preview-handle-jump (text)
+  "ブラウザからの見出しへの移動の頼み TEXT を処理する。"
+  (let* ((jump (my/markdown-preview--parse-jump text))
+         (buffer (and jump (my/markdown-preview-buffer-of (nth 0 jump)))))
+    (when buffer
+      (with-current-buffer buffer
+        (my/markdown-preview-goto-heading (nth 1 jump) (nth 2 jump))))))
+
+(defun my/markdown--line-position (line)
+  "LINE 行目の先頭の位置。"
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (forward-line (1- line))
+      (point))))
+
+(defun my/markdown--move-point-in-windows (pos)
+  "今のバッファのカーソルを POS に移す。バッファを出しているウィンドウでも移し、
+POS を上から `my/markdown-preview-jump-recenter' 行目に出す。"
+  (goto-char pos)
+  (dolist (window (get-buffer-window-list (current-buffer) nil t))
+    (set-window-point window pos)
+    (with-selected-window window
+      (recenter my/markdown-preview-jump-recenter))))
+
+(defun my/markdown-preview-goto-heading (index total)
+  "INDEX 番目（0 から）の見出しへカーソルを移す。見出しの数が TOTAL でなければ移さない。"
+  (let ((lines (my/markdown-preview-heading-lines)))
+    (if (or (/= (length lines) total) (>= index total))
+        (message "プレビューと見出しの数が合わないので移動しませんでした（プレビューの更新を待ってからもう一度）")
+      (let ((line (aref lines index)))
+        (my/markdown--move-point-in-windows (my/markdown--line-position line))
+        ;; 動かしたのはプレビューに合わせるためなので、プレビューをスクロールし直さない
+        (setq my/markdown-preview-sent-line line)))))
+
+(with-eval-after-load 'websocket
+  (advice-add 'websocket-server :filter-args #'my/markdown-preview--wrap-on-message))
 
 ;; C-c C-c でプレビューを出す / 止める（markdown-mode の C-c C-c で始まるメニューの代わり）
 (with-eval-after-load 'markdown-mode
@@ -596,42 +722,49 @@ PREVIOUS は直前に見つけた見出し（同じ行を二度数えないた�
       (file-name-directory buffer-file-name)
     (user-error "先にファイルを保存してください（画像は md と同じフォルダに置きます）")))
 
-(defun my/markdown-image--new-file ()
-  "貼り付ける画像の保存先（まだないファイル名）を返す。フォルダもなければ作る。"
+(defun my/markdown-image--new-file (&optional base ext)
+  "画像の保存先（まだないファイル名）を返す。フォルダもなければ作る。
+BASE は拡張子を除いた名前（省略すると今の日時）、EXT は拡張子（省略すると png）。
+同じ名前があれば「名前-1」「名前-2」… にする。"
   (let* ((dir (expand-file-name my/markdown-image-dir (my/markdown--file-directory)))
-         (base (format-time-string my/markdown-image-name-format))
-         (file (expand-file-name (concat base ".png") dir))
+         (base (or base (format-time-string my/markdown-image-name-format)))
+         (ext (or ext "png"))
+         (file (expand-file-name (concat base "." ext) dir))
          (n 1))
     (make-directory dir t)
-    (while (file-exists-p file)         ; 同じ秒に 2 回貼ったとき
-      (setq file (expand-file-name (format "%s-%d.png" base n) dir)
+    (while (file-exists-p file)
+      (setq file (expand-file-name (format "%s-%d.%s" base n ext) dir)
             n (1+ n)))
     file))
 
 (defun my/markdown-image--save-clipboard ()
   "クリップボードの画像を保存し、そのファイル名を返す。画像がなければ nil（フォルダも作らない）。"
-  (let ((tmp (make-temp-file "clipboard-image-" nil ".png")))
-    (if (not (my/clipboard-image-save tmp))
-        nil                             ; tmp は my/clipboard-image-save が消す
-      (let ((file (my/markdown-image--new-file)))
-        (rename-file tmp file)
-        file))))
+  (let ((tmp (my/make-temp-file "clipboard-image-" nil ".png")))
+    (unwind-protect
+        (when (my/clipboard-image-save tmp)
+          (let ((file (my/markdown-image--new-file)))
+            (rename-file tmp file)
+            file))
+      ;; 画像がなかったときやエラーのとき（移したあとは残っていない）
+      (when (file-exists-p tmp) (delete-file tmp)))))
 
-(defun my/markdown-image--link-target (file)
-  "FILE を md から見た相対パスにする（空白があれば <> で囲む）。"
+(defun my/markdown--link-target (file)
+  "FILE を、md のリンクに書く形（md から見た相対パス。空白があれば <> で囲む）にする。"
   (let ((rel (file-relative-name file (my/markdown--file-directory))))
     (if (string-match-p "[ \t]" rel) (concat "<" rel ">") rel)))
 
-(defun my/markdown-image--insert (target)
-  "TARGET の画像を入れ、説明を打てるように [] の中にカーソルを置く。"
+(defun my/markdown-image--insert (target &optional point-after)
+  "TARGET の画像を入れ、説明を打てるように [] の中にカーソルを置く。
+POINT-AFTER なら、カーソルは入れた画像のあとに置く（続けて入れるとき）。"
   (insert "![](" target ")")
-  (search-backward "]("))
+  (unless point-after
+    (search-backward "](")))
 
 (defun my/markdown-insert-clipboard-image ()
   "クリップボードの画像を保存して Markdown の画像を入れる。入れたら t、画像がなければ nil。"
   (let ((file (my/markdown-image--save-clipboard)))
     (when file
-      (my/markdown-image--insert (my/markdown-image--link-target file))
+      (my/markdown-image--insert (my/markdown--link-target file))
       (message "%s に保存しました" (file-relative-name file (my/markdown--file-directory)))
       t)))
 
@@ -662,6 +795,75 @@ C-y（`my-yank' と `yank'）は `my/markdown-yank'、C-c C-y は `my/markdown-p
   (define-key map [remap my-yank] #'my/markdown-yank)
   (define-key map [remap yank] #'my/markdown-yank)
   (define-key map (kbd "C-c C-y") #'my/markdown-paste-image))
+
+;; ファイルをドラッグして入れる ################
+;; 画像を md にドラッグすると、img/ にコピーして ![](img/…) を入れる（md のフォルダの中の画像はコピーせずにリンクだけ）。
+;; 画像以外のファイルは、コピーせずに [ファイル名](相対パス) を入れる
+;; （markdown-mode の元の処理は、既定の `markdown-yank-dnd-method' では何も入れない）。
+;; まだ保存していない md では、markdown-mode の元の処理にまかせる。
+;; ドラッグしている間はカーソルがマウスの位置に付いてきて、そこに入る
+(defvar my/markdown-image-extensions '("png" "jpg" "jpeg" "gif" "svg" "webp")
+  "ドラッグしたときに img/ にコピーする画像の拡張子（小文字）。")
+
+(defun my/markdown-image-file-p (file)
+  "FILE が `my/markdown-image-extensions' の画像なら t。"
+  (and (member (downcase (or (file-name-extension file) "")) my/markdown-image-extensions) t))
+
+(defun my/markdown-image--copy-in (file)
+  "画像 FILE を md から使える場所にして、そのファイル名を返す。
+md のフォルダの中にあればそのまま、外にあれば `my/markdown-image-dir' にコピーする。"
+  (if (file-in-directory-p file (my/markdown--file-directory))
+      file
+    (let ((copied (my/markdown-image--new-file (file-name-base file) (file-name-extension file))))
+      (copy-file file copied)
+      copied)))
+
+(defun my/markdown-insert-image-file (file)
+  "画像 FILE を md から使える場所にして、画像を入れる（カーソルは画像のあと）。"
+  (my/markdown-image--insert (my/markdown--link-target (my/markdown-image--copy-in file)) t))
+
+(defun my/markdown-insert-file-link (file)
+  "FILE へのリンクを入れる（コピーはしない。カーソルはリンクのあと）。"
+  (insert "[" (file-name-nondirectory file) "](" (my/markdown--link-target file) ")"))
+
+(defun my/markdown-dnd-file (url action)
+  "ドラッグされたファイル URL を入れる。画像は img/ に入れ、それ以外はリンクにする。"
+  (let ((file (dnd-get-local-file-name url t)))
+    (cond ((not (and buffer-file-name file))
+           (markdown--dnd-local-file-handler url action))
+          ((my/markdown-image-file-p file)
+           (my/markdown-insert-image-file file)
+           'copy)
+          (t
+           (my/markdown-insert-file-link file)
+           'link))))
+
+(defun my/markdown-dnd-files (urls action)
+  "ドラッグされた複数のファイル URLS を、1 行に 1 つずつ入れる（Emacs 30 以降）。"
+  (let ((first t) result)
+    (dolist (url urls)
+      (unless first (insert "\n"))
+      (setq first nil
+            result (my/markdown-dnd-file url action)))
+    result))
+(put 'my/markdown-dnd-files 'dnd-multiple-handler t)
+
+(defconst my/markdown-original-dnd-handlers
+  '(markdown--dnd-local-file-handler markdown--dnd-multi-local-file-handler)
+  "markdown-mode がドラッグされたファイルに使う処理。")
+
+(defun my/markdown-use-own-dnd ()
+  "このバッファで、ドラッグされたファイルを `my/markdown-dnd-file' で受け取るようにする。"
+  (require 'dnd)
+  ;; このファイルは lexical-binding ではないので、外の変数を使うラムダは使わない
+  (let ((handler (if (>= emacs-major-version 30) #'my/markdown-dnd-files #'my/markdown-dnd-file))
+        (entries nil))
+    (dolist (entry dnd-protocol-alist)
+      (push (if (memq (cdr entry) my/markdown-original-dnd-handlers) (cons (car entry) handler) entry)
+            entries))
+    (setq-local dnd-protocol-alist (nreverse entries)))
+  (setq-local dnd-indicate-insertion-point t))
+(add-hook 'markdown-mode-hook #'my/markdown-use-own-dnd)
 
 (with-eval-after-load 'markdown-mode
   (my/markdown-bind-yank markdown-mode-map))
