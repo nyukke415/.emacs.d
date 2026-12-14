@@ -775,6 +775,107 @@ POINT-AFTER なら、カーソルは入れた画像のあとに置く（続け�
   (unless (my/markdown-insert-clipboard-image)
     (message "クリップボードに画像がありません")))
 
+;; 表を貼る ################
+;; Excel やスプレッドシートの範囲をコピーすると、クリップボードにはタブ区切りの文字が入る。
+;; md で C-y を押したとき、それが表の形なら md の表にして入れ、列をそろえる（そのまま貼るなら M-x yank）
+(defvar my/markdown-yank-table t "C-y で、タブ区切りの表を md の表にして貼るなら t。")
+(defvar my/markdown-table-min-rows 2 "表とみなす最小の行数（1 行目は見出しの行になる）。")
+(defvar my/markdown-table-min-columns 2 "表とみなす最小の列数。")
+(defconst my/markdown-table-cell-newline "<br>" "セルの中の改行を、md の表で書く形。")
+
+(defun my/tsv--normalize-newlines (text)
+  "TEXT の改行を \\n にそろえる（Windows の \\r\\n、古い Mac の \\r）。"
+  (replace-regexp-in-string "\r\n?" "\n" text))
+
+(defun my/tsv-parse (text)
+  "タブ区切りの TEXT を、行ごとのセルのリストにする。
+\"…\" で囲んだセル（Excel が、改行・タブ・\" を含むセルをこう書く）は、その中の改行やタブもセルの一部とし、
+\"\" は \" にする。最後の改行のあとの空の行は数えない。"
+  (let ((text (my/tsv--normalize-newlines text))
+        (rows nil) (row nil) (cell nil)
+        (i 0) (quoted nil) (at-cell-start t))
+    (while (< i (length text))
+      (let ((c (aref text i)))
+        (cond
+         (quoted
+          (cond ((and (eq c ?\") (< (1+ i) (length text)) (eq (aref text (1+ i)) ?\"))
+                 (push c cell) (setq i (1+ i)))
+                ((eq c ?\") (setq quoted nil))
+                (t (push c cell))))
+         ((and at-cell-start (eq c ?\")) (setq quoted t))
+         ((eq c ?\t)
+          (push (concat (nreverse cell)) row)
+          (setq cell nil))
+         ((eq c ?\n)
+          (push (concat (nreverse cell)) row)
+          (push (nreverse row) rows)
+          (setq cell nil row nil))
+         (t (push c cell)))
+        (setq at-cell-start (memq c '(?\t ?\n))
+              i (1+ i))))
+    (when (or cell row)
+      (push (concat (nreverse cell)) row)
+      (push (nreverse row) rows))
+    (nreverse rows)))
+
+(defun my/markdown--table-rows-p (rows)
+  "ROWS（`my/tsv-parse' の結果）が表の形なら t。
+`my/markdown-table-min-rows' 行以上あり、
+どの行も同じ数（`my/markdown-table-min-columns' 以上）の列があるとき。"
+  (let ((columns (length (car rows)))
+        (same t))
+    ;; このファイルは lexical-binding ではないので、外の変数を使うラムダは使わない
+    (dolist (row rows)
+      (unless (= (length row) columns) (setq same nil)))
+    (and (>= (length rows) my/markdown-table-min-rows)
+         (>= columns my/markdown-table-min-columns)
+         same)))
+
+(defun my/markdown-table--cell (text)
+  "セルの TEXT を md の表に書ける形にする（| を \\| に、改行を `my/markdown-table-cell-newline' に）。"
+  (replace-regexp-in-string
+   "\n" my/markdown-table-cell-newline
+   (replace-regexp-in-string "|" "\\|" (string-trim text) t t)
+   t t))
+
+(defun my/markdown-table--row (cells)
+  "セルのリスト CELLS を md の表の 1 行にする。"
+  (concat "| " (mapconcat #'my/markdown-table--cell cells " | ") " |"))
+
+(defun my/markdown-table-from-rows (rows)
+  "ROWS を md の表の文字にする。1 行目を見出しの行にする（列はまだそろえない）。"
+  (mapconcat #'identity
+             (append (list (my/markdown-table--row (car rows))
+                           (my/markdown-table--separator (length (car rows))))
+                     (mapcar #'my/markdown-table--row (cdr rows)))
+             "\n"))
+
+(defun my/markdown-table--separator (columns)
+  "COLUMNS 列の表の、見出しの下の区切りの行。"
+  (concat "|" (mapconcat #'identity (make-list columns " --- ") "|") "|"))
+
+(defun my/markdown-insert-table (table)
+  "md の表の文字 TABLE を独立した行として入れ、列をそろえる。カーソルは表のあと。"
+  (unless (bolp) (insert "\n"))
+  (let ((start (point)))
+    (insert table "\n")
+    (save-excursion
+      (goto-char start)
+      (ignore-errors (markdown-table-align)))))
+
+(defun my/markdown--clipboard-text ()
+  "C-y で貼られる文字（クリップボードが新しければそれ）。"
+  (ignore-errors (current-kill 0)))
+
+(defun my/markdown-insert-clipboard-table ()
+  "C-y で貼られる文字がタブ区切りの表なら、md の表にして入れる。入れたら t。"
+  (let* ((text (and my/markdown-yank-table (my/markdown--clipboard-text)))
+         (rows (and (stringp text) (string-match-p "\t" text) (my/tsv-parse text))))
+    (when (and rows (my/markdown--table-rows-p rows))
+      (my/markdown-insert-table (my/markdown-table-from-rows rows))
+      (message "表にして貼りました（そのまま貼るなら C-/ のあと M-x yank）")
+      t)))
+
 (defun my/markdown--yank-image-p ()
   "C-y で画像を貼ってみるなら t。保存済みの md で、クリップボードが画像だけのとき。
 種類を調べられないときは、画像を取り出すコマンドがあれば試す（なければ文字を貼る）。"
@@ -784,10 +885,13 @@ POINT-AFTER なら、カーソルは入れた画像のあとに置く（続け�
          (result result))))
 
 (defun my/markdown-yank (n)
-  "クリップボードに画像だけが入っていれば画像を貼り、そうでなければ `my/markdown-yank-text-command' で貼る。"
+  "C-y。クリップボードの中身に合わせて貼る。
+画像だけなら画像を、タブ区切りの表なら md の表を入れ、それ以外は `my/markdown-yank-text-command' で貼る。
+N（数を付けた C-y）が 1 でなければ、いつもどおり N 回貼る。"
   (interactive "*p")
-  (unless (and (my/markdown--yank-image-p) (my/markdown-insert-clipboard-image))
-    (funcall my/markdown-yank-text-command n)))
+  (cond ((and (my/markdown--yank-image-p) (my/markdown-insert-clipboard-image)))
+        ((and (= n 1) (my/markdown-insert-clipboard-table)))
+        (t (funcall my/markdown-yank-text-command n))))
 
 (defun my/markdown-bind-yank (map)
   "MAP の C-y と C-c C-y を、画像も貼れるものにする。
