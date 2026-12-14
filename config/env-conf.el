@@ -59,6 +59,12 @@ Linux は /tmp、Mac はユーザーごとの /var/folders/…。")
         (t 105))
   "文字の大きさ（1/10 ポイント。105 なら 10.5 ポイント）。")
 
+;; ウィンドウ（フレーム）
+(defvar my/frame-parameters '((width . 80))
+  "ウィンドウの大きさと位置（`default-frame-alist' の形）。
+width・height は文字数、top・left は画面の端からのピクセル。
+例: \='((width . 120) (height . 50) (top . 0) (left . 0))")
+
 (defun my/open-with-os (file)
   "FILE を OS の既定のアプリで開く。"
   (call-process my/open-command nil 0 nil (expand-file-name file))

@@ -99,59 +99,71 @@
 
 ;; 外部の設定ファイルを順に読み込む ################
 (add-to-list 'load-path (locate-user-emacs-file "config"))
+;; config/ の設定ファイルは `my/load-config' で読み込む。
+;; マシンで使わないもの（例: Copilot が使えない Mac）は、local.el に
+;;   (setq my/disabled-configs '("copilot-conf"))
+;; と書けば読み込まない（このファイルや config/ を書き換えなくてよい）
+(defvar my/disabled-configs nil
+  "読み込まない config/ の設定ファイルの名前のリスト（local.el で書く）。")
+
+(defun my/load-config (name)
+  "config/ の設定ファイル NAME を読み込む。`my/disabled-configs' にあれば読み込まない。"
+  (unless (member name my/disabled-configs)
+    (load name)))
+
 ;; マシンごとの設定（あれば）。env-conf より先に読むと、そちらの既定値を上書きできる
 (load (locate-user-emacs-file "local") t)
-(load "env-conf")                       ; OS・マシンで変わるパスやコマンド
-(load "anything")
-(load "style")
-(load "bindkey-conf")     ; 全てのモードで強制的割り当てるキーバインド
+(my/load-config "env-conf")                       ; OS・マシンで変わるパスやコマンド
+(my/load-config "anything")
+(my/load-config "style")
+(my/load-config "bindkey-conf")     ; 全てのモードで強制的割り当てるキーバインド
 
 ;; mode
-(load "whitespace-mode")
-(load "js-mode")
-(load "gnuplot-mode")
-(load "my-processing-mode")
-(load "dired-mode")
-(load "org-mode")
-(load "my-ruby-mode")
-(load "yatex-mode")
-(load "company-mode")
-(load "my-web-mode")
-(load "json-conf")
-(load "shell-script-mode")
-(load "my-go-mode")
-(load "python-conf")
-(load "copilot-conf")
-(load "markdown-conf")
-(load "my-imagex-mode")
+(my/load-config "whitespace-mode")
+(my/load-config "js-mode")
+(my/load-config "gnuplot-mode")
+(my/load-config "my-processing-mode")
+(my/load-config "dired-mode")
+(my/load-config "org-mode")
+(my/load-config "my-ruby-mode")
+(my/load-config "yatex-mode")
+(my/load-config "company-mode")
+(my/load-config "my-web-mode")
+(my/load-config "json-conf")
+(my/load-config "shell-script-mode")
+(my/load-config "my-go-mode")
+(my/load-config "python-conf")
+(my/load-config "copilot-conf")
+(my/load-config "markdown-conf")
+(my/load-config "my-imagex-mode")
 
 ;; elisp
-(load "time-stamp-conf")
-(load "flycheck-conf")
-(load "tabbar-conf")
-(load "powerline-conf")
-(load "autoinsert-conf")
-(load "yasnippet-conf")
-(load "phi-search-conf")
-(load "shell-pop-conf")
-(load "smart-compile-conf")
-(load "smartrep-conf")
+(my/load-config "time-stamp-conf")
+(my/load-config "flycheck-conf")
+(my/load-config "tabbar-conf")
+(my/load-config "powerline-conf")
+(my/load-config "autoinsert-conf")
+(my/load-config "yasnippet-conf")
+(my/load-config "phi-search-conf")
+(my/load-config "shell-pop-conf")
+(my/load-config "smart-compile-conf")
+(my/load-config "smartrep-conf")
 (with-eval-after-load 'smartrep
-  (load "expand-region-conf")
-  (load "multiple-cursors-conf"))
-(load "highlight-parentheses-conf")
-(load "rainbow-delimiters-conf")
-(load "diminish-conf")                  ; できるだけ後で読み込む
+  (my/load-config "expand-region-conf")
+  (my/load-config "multiple-cursors-conf"))
+(my/load-config "highlight-parentheses-conf")
+(my/load-config "rainbow-delimiters-conf")
+(my/load-config "diminish-conf")                  ; できるだけ後で読み込む
 
 ;; my-setting
-(load "my-function")
-(load "key")
-(load "completion-conf")
+(my/load-config "my-function")
+(my/load-config "key")
+(my/load-config "completion-conf")
 
-(load "pdf-tools-conf")
+(my/load-config "pdf-tools-conf")
 ;; Claude Code 連携（claude-code・monet と use-package の :vc は Emacs 30 以上が必要）
 (when (>= emacs-major-version 30)
-  (load "monet-conf"))
+  (my/load-config "monet-conf"))
 
 ;; M-x customize で変えた設定とパッケージの一覧は custom.el に書かれる（環境ごとに違うので git には入れない）
 (setq custom-file (locate-user-emacs-file "custom.el"))

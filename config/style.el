@@ -48,10 +48,11 @@
 (setq-default indicate-empty-lines t)
 
 ;; frame ################
+;; 大きさと位置は env-conf.el の my/frame-parameters（マシンごとに local.el で変える）
 (setq default-frame-alist
-      '((width . 80)
-        (right-fringe . 8) (left-fringe . 8)
-        (alpha . (100 100 nil nil))))   ; 通常, 非アクティブ, 移動中, サイズ変更中
+      (append my/frame-parameters
+              '((right-fringe . 8) (left-fringe . 8)
+                (alpha . (100 100 nil nil)))))   ; 通常, 非アクティブ, 移動中, サイズ変更中
 
 ;; color ################
 (set-face-attribute 'font-lock-comment-face nil
