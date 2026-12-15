@@ -606,8 +606,9 @@ PREVIOUS は直前に見つけた見出し（同じ行を二度数えないた�
           (json-encode (my/markdown-preview--page-config preview-uuid))
           ";</script>"))
 
-(defvar my/markdown-preview-title-format "%s - Markdown preview"
-  "プレビューのページのタイトル（ブラウザのタブに出る）。%s は md のファイル名。")
+(defvar my/markdown-preview-title-format "%s"
+  "プレビューのページのタイトル（ブラウザのタブに出る）。%s は md のファイル名。
+プレビューかどうかはファビコンで分かるので、既定ではファイル名だけにする。")
 (defconst my/markdown-preview-title-regexp "<title>[^<]*</title>"
   "雛形の中のタイトルの要素。")
 
