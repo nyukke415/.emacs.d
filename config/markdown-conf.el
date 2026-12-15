@@ -498,9 +498,22 @@ PREVIOUS は直前に見つけた見出し（同じ行を二度数えないた�
     (process-put proc 'position position)
     (setq my/markdown-preview-process proc)))
 
+;; どのプレビュー（uuid）がどのバッファかを、名前ではなくバッファそのもので覚える。
+;; 元は名前で覚えるので、同じ名前のファイルを開いて名前が README.md<x> のように変わると、見つからなくなる
+;; （名前が同じ別のバッファがあると、その中身が出る）
+(defun my/markdown-preview-remember-buffer (&rest _)
+  "今のバッファのプレビューの uuid を、このバッファに結び付ける（`markdown-preview--start' の後で呼ぶ）。"
+  (when markdown-preview--uuid
+    (puthash markdown-preview--uuid (current-buffer) markdown-preview--preview-buffers)))
+
+(defun my/markdown-preview-buffer-of (uuid)
+  "UUID のプレビューの Markdown のバッファ。閉じていたり、知らない uuid なら nil。"
+  (let ((buffer (and uuid (gethash uuid markdown-preview--preview-buffers))))
+    (and (bufferp buffer) (buffer-live-p buffer) buffer)))
+
 (defun my/markdown-preview-send-preview-to (websocket preview-uuid &optional only-changes)
   "PREVIEW-UUID の Markdown をブラウザに送る。ONLY-CHANGES なら、変わったものだけ送る。"
-  (let ((buf (get-buffer (or (gethash preview-uuid markdown-preview--preview-buffers) ""))))
+  (let ((buf (my/markdown-preview-buffer-of preview-uuid)))
     (when buf
       (with-current-buffer buf
         (let* ((tick (buffer-chars-modified-tick))
@@ -521,10 +534,28 @@ PREVIOUS は直前に見つけた見出し（同じ行を二度数えないた�
     (when (and ws (websocket-openp ws))
       (my/markdown-preview-send-preview-to ws preview-uuid t))))
 
+;; 元は、今いるバッファで手を止めたときと、保存したときにしか送らない。
+;; Claude などが外でファイルを書き換えて読み直したとき（global-auto-revert-mode）は、今いるバッファでなくても送る
+(defun my/markdown-preview-send-after-revert ()
+  "読み直したバッファのプレビューに、変わった中身を送る。"
+  (when markdown-preview--uuid
+    (markdown-preview--send-preview markdown-preview--uuid)))
+
+(defun my/markdown-preview-after-start (&rest _)
+  "プレビューを始めたら、バッファを結び付け、読み直したときにも送るようにする。"
+  (my/markdown-preview-remember-buffer)
+  (add-hook 'after-revert-hook #'my/markdown-preview-send-after-revert nil t))
+
+(defun my/markdown-preview-after-stop (&rest _)
+  "プレビューを止めたら、読み直したときに送るのをやめ、変換中の pandoc や一時ファイルを片付ける。"
+  (remove-hook 'after-revert-hook #'my/markdown-preview-send-after-revert t)
+  (my/markdown-preview-cleanup))
+
 (with-eval-after-load 'markdown-preview-mode
   (advice-add 'markdown-preview--send-preview-to :override #'my/markdown-preview-send-preview-to)
   (advice-add 'markdown-preview--send-preview :override #'my/markdown-preview-send-preview)
-  (advice-add 'markdown-preview--stop :after #'my/markdown-preview-cleanup))
+  (advice-add 'markdown-preview--start :after #'my/markdown-preview-after-start)
+  (advice-add 'markdown-preview--stop :after #'my/markdown-preview-after-stop))
 
 ;; 複数のファイルを同時にプレビューする ################
 ;; 元は、プレビューのページを md と同じフォルダの .markdown-preview.html 1 つに書くので、
@@ -605,10 +636,6 @@ PREVIOUS は直前に見つけた見出し（同じ行を二度数えないた�
 ;; http で開くとき（手元に CSS などがないとき）のサーバー。
 ;; 元は、ページのファイル名をそのとき表示中のバッファで決め、画像などは最初にプレビューを始めた md のフォルダから探す。
 ;; ページはブラウザが指定したプレビュー（uuid）のものを返し、/mdp/<uuid>/ の下はその md のフォルダから返す
-(defun my/markdown-preview-buffer-of (uuid)
-  (let ((name (and uuid (gethash uuid markdown-preview--preview-buffers))))
-    (and name (get-buffer name))))
-
 (defun my/markdown-preview-http-handler (request)
   (require 'url-util)
   (let* ((process (slot-value request 'process))
