@@ -37,14 +37,27 @@
       (when my/vertico-selected
         (vertico-insert)))))
 
+;; 新しい名前を打つことが多いコマンドでは、打った文字を選んだ状態で始める（RET で打った名前に決まる）。
+;; 候補を使うときは C-n で選ぶ。元は一番上の候補が選ばれていて、拡張子だけ変えた名前を打っても
+;; RET で元のファイル名に決まってしまっていた
+(defvar my/vertico-input-first-commands
+  '(dired-do-copy dired-do-rename dired-do-symlink dired-do-hardlink
+    dired-create-directory dired-create-empty-file write-file)
+  "ミニバッファで、候補より打った文字を先に選んでおくコマンド。")
+
 (use-package vertico
   :ensure t
   :bind (:map vertico-map
               ("C-i" . my/vertico-complete-or-insert)) ; 共通部分まで補完、できなければ選んでいる候補を入れる
   :custom
-  (vertico-cycle t)                     ; 一番下でさらに下へ行くと一番上に戻る
+  (vertico-count 20)                    ; ミニバッファに出す候補の行数
+  (vertico-cycle nil)                   ; 一番下・一番上で止める（反対の端に戻らない）
+  (vertico-multiform-commands
+   (mapcar (lambda (command) (cons command '((vertico-preselect . prompt))))
+           my/vertico-input-first-commands))
   :init
-  (vertico-mode 1))
+  (vertico-mode 1)
+  (vertico-multiform-mode 1))
 
 (use-package orderless
   :ensure t

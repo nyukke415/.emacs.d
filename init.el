@@ -132,6 +132,7 @@
 (my/load-config "json-conf")
 (my/load-config "shell-script-mode")
 (my/load-config "my-go-mode")
+(my/load-config "eglot-conf")                      ; LSP を広いフォルダで固まらずに使う
 (my/load-config "python-conf")
 (my/load-config "copilot-conf")
 (my/load-config "markdown-conf")

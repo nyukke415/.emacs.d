@@ -575,12 +575,32 @@ PREVIOUS は直前に見つけた見出し（同じ行を二度数えないた�
           (json-encode (my/markdown-preview--page-config preview-uuid))
           ";</script>"))
 
+(defvar my/markdown-preview-title-format "%s - Markdown preview"
+  "プレビューのページのタイトル（ブラウザのタブに出る）。%s は md のファイル名。")
+(defconst my/markdown-preview-title-regexp "<title>[^<]*</title>"
+  "雛形の中のタイトルの要素。")
+
+(defun my/markdown-preview--title ()
+  "今のバッファ（md）のプレビューのタイトル。保存していないバッファはバッファ名を使う。"
+  (format my/markdown-preview-title-format
+          (if buffer-file-name (file-name-nondirectory buffer-file-name) (buffer-name))))
+
+(defun my/markdown-preview--set-title (title)
+  "今のバッファ（ページ）のタイトルを TITLE にする。タイトルの要素がなければ何もしない。"
+  (goto-char (point-min))
+  (when (re-search-forward my/markdown-preview-title-regexp nil t)
+    (replace-match (concat "<title>" (url-insert-entities-in-string title) "</title>") t t)))
+
 (defun my/markdown-preview-add-head (preview-uuid preview-file)
-  "書き出したページ PREVIEW-FILE の <head> に `my/markdown-preview--head-elements' を書き足す。"
-  (with-temp-file preview-file
-    (insert-file-contents preview-file)
-    (when (re-search-forward "<head[^>]*>" nil t)
-      (insert (my/markdown-preview--head-elements preview-uuid)))))
+  "書き出したページ PREVIEW-FILE の <head> に `my/markdown-preview--head-elements' を書き足し、
+タイトルを md のファイル名にする。"
+  (require 'url-util)
+  (let ((title (my/markdown-preview--title)))
+    (with-temp-file preview-file
+      (insert-file-contents preview-file)
+      (when (re-search-forward "<head[^>]*>" nil t)
+        (insert (my/markdown-preview--head-elements preview-uuid)))
+      (my/markdown-preview--set-title title))))
 
 ;; http で開くとき（手元に CSS などがないとき）のサーバー。
 ;; 元は、ページのファイル名をそのとき表示中のバッファで決め、画像などは最初にプレビューを始めた md のフォルダから探す。

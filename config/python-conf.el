@@ -5,23 +5,16 @@
   (add-to-list 'eglot-server-programs
                '((python-mode python-ts-mode) . ("pyright-langserver" "--stdio"))))
 
-(defun my/eglot-ensure-maybe ()
-  "大きいファイルでなければ eglot を使う（ファイル全体を pyright に送って解析させるため）。"
-  (unless (my/large-buffer-p "eglot")
-    (eglot-ensure)))
+;; 自動で起動する。広いフォルダでも固まらないようにする仕組みは eglot-conf.el
+;; python-mode と python-ts-mode のどちらも python-base-mode から作られているので、このフック一つで両方に効く
+(add-to-list 'my/eglot-source-patterns '(python-base-mode . "*.py"))
 (add-hook 'python-base-mode-hook #'my/eglot-ensure-maybe)
 
-;; eglot は、同じプロジェクトで動いているサーバーがあると、開いたバッファを自動でつなぐ
-;; （大きいファイルを先に開いても、あとで小さいファイルでサーバーが起動するとつながる）。
-;; 大きいファイルはつながないようにする。自分で M-x eglot や eglot-ensure を呼んだバッファはつなぐ
-(defvar-local my/eglot-allow-large nil "大きいファイルでも eglot をつなぐなら t。")
-(defun my/eglot-allow-large (&rest _) (setq my/eglot-allow-large t))
-(advice-add 'eglot :before #'my/eglot-allow-large)        ; 読み込む前でも付けられる（autoload）
-(advice-add 'eglot-ensure :before #'my/eglot-allow-large)
-(defun my/eglot-skip-large-p (&rest _)
-  (and (my/large-buffer-p) (not my/eglot-allow-large)))
-(with-eval-after-load 'eglot              ; 中の関数なので、読み込んでから付ける
-  (advice-add 'eglot--maybe-activate-editing-mode :before-until #'my/eglot-skip-large-p))
+(defun my/pyright-single-file-configuration (dirs)
+  "広いフォルダで開いたファイルのフォルダ DIRS を、pyright が import を探す場所に足す。"
+  `(:python (:analysis (:extraPaths ,(vconcat (mapcar #'expand-file-name dirs))))))
+(add-to-list 'my/eglot-single-file-configurations
+             '(python-base-mode . my/pyright-single-file-configuration))
 
 ;; flymake のエラー間を移動（C-c C-p の run-python は M-x で呼ぶ）
 (with-eval-after-load 'python
