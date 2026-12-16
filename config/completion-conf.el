@@ -80,11 +80,3 @@
 ;; M-x などの履歴を再起動しても残す
 (savehist-mode 1)
 
-;; git の変更 ################
-;; 変更した行の横に色を付ける（保存しなくても打つたびに更新）
-(use-package diff-hl
-  :ensure t
-  :hook (magit-post-refresh . diff-hl-magit-post-refresh)
-  :init
-  (global-diff-hl-mode 1)
-  (diff-hl-flydiff-mode 1))

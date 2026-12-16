@@ -160,6 +160,8 @@
 (my/load-config "my-function")
 (my/load-config "key")
 (my/load-config "completion-conf")
+(my/load-config "diff-hl-conf")
+(my/load-config "fringe-conf")
 
 (my/load-config "pdf-tools-conf")
 ;; Claude Code 連携（claude-code・monet と use-package の :vc は Emacs 30 以上が必要）
