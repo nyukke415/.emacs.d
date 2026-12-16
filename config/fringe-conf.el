@@ -1,101 +1,122 @@
 ;;; -*- lexical-binding: t -*-
-;; フリンジの印をまとめる ################
-;; フリンジには 1 行に 1 つしか印を出せないので、flymake の「!!」（エラー）と diff-hl の色の帯（git の変更）が
-;; 同じ行にあると片方しか見えない。そこで両方ある行は「!!」1 つにまとめ、背景を diff-hl の色にする。
-;;   文字 = flymake の色（エラーなら赤）、背景 = diff-hl の帯の色（足した行なら緑）
-;; flymake か diff-hl が印を描き直すたびに、まとめ直す。
+;; フリンジの使い分け ################
+;;   左: git の変更（diff-hl。見た目は diff-hl-conf.el）と、Claude の変更案の +/-（monet-inline-diff.el）
+;;   右: エラー・警告の印（flymake と flycheck）
+;; フリンジには 1 行に 1 つしか印を出せないので、左右に分けて重ならないようにする。
+;; エラーの印は、折り返した行では最後の段（右端に折り返しの印がない段）に出す。
 
-(defvar my/fringe-merge-color-attribute :foreground
-  "diff-hl の帯の色として使う、diff-hl の face の属性（帯は文字色で塗られている）。")
+(defvar my/fringe-error-side 'right-fringe
+  "エラー・警告の印を出すフリンジ。")
 
-(defvar my/fringe-merge--faces (make-hash-table :test 'equal)
-  "(flymake の face . diff-hl の face) → まとめた印の face。テーマを変えたら作り直す。")
+;; エラーの印 ################
+;; flymake・flycheck が自分で出す印は止め、行の終わりに印を置き直す。
+;; 行の終わりに置くと、折り返した行では最後の段に出る。1 行に複数あれば、いちばん重いものを出す。
 
-(defun my/fringe-merge--spec (overlay)
-  "OVERLAY がフリンジに出す印 (left-fringe 絵 face) を返す。フリンジに何も出さなければ nil。"
-  (when-let* ((string (overlay-get overlay 'before-string))
-              ((stringp string))
-              ((> (length string) 0))
-              (display (get-text-property 0 'display string))
-              (spec (if (consp (car-safe display)) (car display) display)))
-    (and (memq (car-safe spec) '(left-fringe right-fringe)) spec)))
+(defvar my/fringe-error-sources
+  '((flymake-mode . my/fringe--flymake-errors)
+    (flycheck-mode . my/fringe--flycheck-errors))
+  "エラーの出どころ: (動いているかの変数 . エラーの一覧を返す関数)。
+関数は (位置 重さ 印の文字列) のリストを返す。重さは大きいほど重い。")
 
-(defun my/fringe-merge--fringe-string (side bitmap face)
-  "フリンジの SIDE に、BITMAP を FACE で描く before-string。"
-  (propertize "!" 'display (list side bitmap face)))
+(defun my/fringe--fringe-string (bitmap face)
+  "エラーの側のフリンジに BITMAP を FACE で描く文字列。"
+  (propertize "!" 'display (list my/fringe-error-side bitmap face)))
 
-(defun my/fringe-merge--face (flymake-face diff-hl-face)
-  "文字が FLYMAKE-FACE、背景が DIFF-HL-FACE の帯の色の face。帯の色が分からなければ nil。"
-  (let ((key (cons flymake-face diff-hl-face)))
-    (or (gethash key my/fringe-merge--faces)
-        (let ((color (face-attribute diff-hl-face my/fringe-merge-color-attribute nil t)))
-          (when (stringp color)
-            (let ((face (intern (format "my/fringe-merge--%s+%s" flymake-face diff-hl-face))))
-              (make-face face)
-              (set-face-attribute face nil :inherit (and flymake-face (list flymake-face))
-                                  :background color)
-              (puthash key face my/fringe-merge--faces)))))))
+(defvar flymake-fringe-indicator-position)
+(declare-function flymake-diagnostics "flymake")
+(declare-function flymake-diagnostic-beg "flymake")
+(declare-function flymake-diagnostic-type "flymake")
+(declare-function flymake--lookup-type-property "flymake")
+(declare-function flymake--severity "flymake")
+(defun my/fringe--flymake-errors ()
+  "flymake のエラーを (位置 重さ 印) のリストにする。"
+  (mapcar (lambda (diagnostic)
+            (let* ((type (flymake-diagnostic-type diagnostic))
+                   (indicator (flymake--lookup-type-property type 'flymake-bitmap))
+                   (value (if (symbolp indicator) (symbol-value indicator) indicator)))
+              (list (flymake-diagnostic-beg diagnostic)
+                    (flymake--severity type)
+                    (my/fringe--fringe-string (if (consp value) (car value) value)
+                                              (and (consp value) (cadr value))))))
+          (flymake-diagnostics)))
 
-(defun my/fringe-merge--overlays (property)
-  "今のバッファで PROPERTY を持つ overlay。"
-  (seq-filter (lambda (overlay) (overlay-get overlay property))
-              (overlays-in (point-min) (point-max))))
+(defvar flycheck-current-errors)
+(defvar flycheck-indication-mode)
+(declare-function flycheck-error-pos "flycheck")
+(declare-function flycheck-error-level "flycheck")
+(declare-function flycheck-error-buffer "flycheck")
+(declare-function flycheck-error-level-severity "flycheck")
+(declare-function flycheck-error-level-make-indicator "flycheck")
+(defun my/fringe--flycheck-errors ()
+  "flycheck のエラーを (位置 重さ 印) のリストにする。"
+  (delq nil
+        (mapcar (lambda (err)
+                  (when (eq (flycheck-error-buffer err) (current-buffer))
+                    (let ((level (flycheck-error-level err)))
+                      (list (flycheck-error-pos err)
+                            (flycheck-error-level-severity level)
+                            (flycheck-error-level-make-indicator level my/fringe-error-side)))))
+                flycheck-current-errors)))
 
-(defun my/fringe-merge--diff-hl-line-overlay (position side)
-  "POSITION の行の頭にある、フリンジの SIDE に描く diff-hl の行の overlay。"
-  (let ((bol (save-excursion (goto-char position) (line-beginning-position))))
-    (seq-find (lambda (overlay)
-                (and (overlay-get overlay 'diff-hl)
-                     (not (overlay-get overlay 'diff-hl-hunk))
-                     (eq (car-safe (or (overlay-get overlay 'my/fringe-merge-original-spec)
-                                       (my/fringe-merge--spec overlay)))
-                         side)))
-              (overlays-in bol (1+ bol)))))
+(defun my/fringe--collect-errors ()
+  "今のバッファで動いている出どころすべてのエラー。"
+  (mapcan (lambda (source)
+            (let ((mode (car source)))
+              (and (boundp mode) (symbol-value mode)
+                   (funcall (cdr source)))))
+          my/fringe-error-sources))
 
-(defun my/fringe-merge--remember (overlay)
-  "OVERLAY の元の before-string を覚えておく（まだなら）。"
-  (unless (overlay-get overlay 'my/fringe-merge-original)
-    (overlay-put overlay 'my/fringe-merge-original-spec (my/fringe-merge--spec overlay))
-    (overlay-put overlay 'my/fringe-merge-original (overlay-get overlay 'before-string))))
+(defun my/fringe--heaviest-per-line (errors)
+  "ERRORS を行ごとにまとめ、(行の終わり . いちばん重いエラー) のリストにする。"
+  (let ((lines (make-hash-table)) result)
+    (save-excursion
+      (dolist (err errors)
+        (goto-char (car err))
+        (let* ((eol (line-end-position))
+               (current (gethash eol lines)))
+          (when (or (null current) (> (nth 1 err) (nth 1 current)))
+            (puthash eol err lines)))))
+    (maphash (lambda (eol err) (push (cons eol err) result)) lines)
+    result))
 
-(defun my/fringe-merge--restore (overlay)
-  "OVERLAY の before-string を、まとめる前に戻す。"
-  (when-let* ((original (overlay-get overlay 'my/fringe-merge-original)))
-    (overlay-put overlay 'before-string original)
-    (overlay-put overlay 'my/fringe-merge-original nil)
-    (overlay-put overlay 'my/fringe-merge-original-spec nil)))
-
-(defun my/fringe-merge--merge (flymake-overlay)
-  "FLYMAKE-OVERLAY の行に diff-hl の印もあれば、2 つを「!!」1 つにまとめる。"
-  (when-let* ((spec (my/fringe-merge--spec flymake-overlay))
-              (side (car spec))
-              (diff-hl-overlay (my/fringe-merge--diff-hl-line-overlay
-                                (overlay-start flymake-overlay) side))
-              (diff-hl-spec (or (overlay-get diff-hl-overlay 'my/fringe-merge-original-spec)
-                                (my/fringe-merge--spec diff-hl-overlay)))
-              (face (my/fringe-merge--face (nth 2 spec) (nth 2 diff-hl-spec))))
-    (my/fringe-merge--remember flymake-overlay)
-    (my/fringe-merge--remember diff-hl-overlay)
-    (overlay-put flymake-overlay 'before-string
-                 (my/fringe-merge--fringe-string side (nth 1 spec) face))
-    (overlay-put diff-hl-overlay 'before-string nil)))
-
-(defun my/fringe-merge-refresh (&rest _)
-  "今のバッファのフリンジの印をまとめ直す。"
+(defun my/fringe-refresh-errors (&rest _)
+  "今のバッファのエラーの印を描き直す。"
   (save-restriction
     (widen)
-    (mapc #'my/fringe-merge--restore (my/fringe-merge--overlays 'my/fringe-merge-original))
-    (mapc #'my/fringe-merge--merge (my/fringe-merge--overlays 'flymake-overlay))))
+    (remove-overlays (point-min) (point-max) 'my/fringe-error t)
+    (pcase-dolist (`(,eol ,_pos ,_severity ,indicator) (my/fringe--heaviest-per-line
+                                                       (my/fringe--collect-errors)))
+      (let ((overlay (make-overlay eol eol)))
+        (overlay-put overlay 'my/fringe-error t)
+        (overlay-put overlay 'before-string indicator)))))
 
-(defun my/fringe-merge-forget-faces (&rest _)
-  "まとめた印の face を捨てる（テーマの色が変わったときのため）。"
-  (clrhash my/fringe-merge--faces))
-
-(with-eval-after-load 'diff-hl
-  (advice-add 'diff-hl-update :after #'my/fringe-merge-refresh))
 (with-eval-after-load 'flymake
+  (setq flymake-fringe-indicator-position nil) ; flymake 自身は印を出さない
   ;; flymake には印を描いた後のフックがないので、描く関数の後に動かす
   (if (fboundp 'flymake--publish-diagnostics)
-      (advice-add 'flymake--publish-diagnostics :after #'my/fringe-merge-refresh)
-    (message "fringe-conf: flymake の印を描く関数が見つからないので、diff-hl とまとめません")))
-(add-hook 'enable-theme-functions #'my/fringe-merge-forget-faces)
+      (advice-add 'flymake--publish-diagnostics :after #'my/fringe-refresh-errors)
+    (message "fringe-conf: flymake のエラーの印を右に出せません（描く関数が見つからない）")))
+(add-hook 'flymake-mode-hook #'my/fringe-refresh-errors)
+
+(with-eval-after-load 'flycheck
+  (setq flycheck-indication-mode nil))  ; flycheck 自身は印を出さない
+(add-hook 'flycheck-after-syntax-check-hook #'my/fringe-refresh-errors)
+(add-hook 'flycheck-mode-hook #'my/fringe-refresh-errors)
+
+;; Claude の変更案を出している間は、git の帯を隠す ################
+;; 変更案はバッファの中身を書き換えて出すので、diff-hl がそれを編集と見なして帯を出し、
+;; 変更案の +/- を上書きしてしまう。
+
+(defvar my/inline-diff-mode)
+(defvar-local my/fringe--diff-hl-hidden nil
+  "Claude の変更案のために diff-hl を止めていれば t。")
+
+(defun my/fringe-yield-to-claude ()
+  "変更案を出し始めたら diff-hl を止め、終わったら戻す。"
+  (cond ((and my/inline-diff-mode (bound-and-true-p diff-hl-mode))
+         (setq my/fringe--diff-hl-hidden t)
+         (diff-hl-mode -1))
+        ((and (not my/inline-diff-mode) my/fringe--diff-hl-hidden)
+         (setq my/fringe--diff-hl-hidden nil)
+         (diff-hl-mode 1))))
+(add-hook 'my/inline-diff-mode-hook #'my/fringe-yield-to-claude)

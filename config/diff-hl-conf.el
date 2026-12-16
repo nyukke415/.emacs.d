@@ -8,6 +8,43 @@
   (global-diff-hl-mode 1)
   (diff-hl-flydiff-mode 1))
 
+;; 見た目を GitHub 風にする ################
+;; 帯は細くし、色は GitHub のダークテーマの色にする。削除は帯ではなく、行の上の小さな三角で出す。
+;; （フリンジの使い分けは fringe-conf.el。左が git と Claude の変更案、右がエラー）
+
+(defvar my/diff-hl-github-colors
+  '((insert . "#3fb950")                ; 追加（緑）
+    (change . "#d29922")                ; 変更（黄）
+    (delete . "#f85149"))               ; 削除（赤）
+  "diff-hl の種類 → 色。")
+
+(defvar my/diff-hl-bar-row #b11100000
+  "帯の 1 段分の絵（8 ドットのうち左の 3 ドットを塗る）。行の高さまで繰り返して描く。")
+
+(defvar my/diff-hl-delete-rows [#b11111000 #b11110000 #b11100000 #b11000000 #b10000000]
+  "削除の印（行の上端の三角）の絵。")
+
+(defun my/diff-hl-define-github-bitmaps ()
+  "GitHub 風の帯と削除の印の絵を作る。"
+  (define-fringe-bitmap 'my/diff-hl-bar (vector my/diff-hl-bar-row) nil nil '(center t))
+  (define-fringe-bitmap 'my/diff-hl-delete my/diff-hl-delete-rows nil nil 'top))
+
+(defun my/diff-hl-github-bitmap (type _position)
+  "diff-hl の種類 TYPE に使う絵（`diff-hl-fringe-bmp-function' にする）。"
+  (if (eq type 'delete) 'my/diff-hl-delete 'my/diff-hl-bar))
+
+(defun my/diff-hl-apply-github-colors ()
+  "diff-hl の色を `my/diff-hl-github-colors' にする（帯の後ろは塗らない）。"
+  (pcase-dolist (`(,type . ,color) my/diff-hl-github-colors)
+    (set-face-attribute (intern (format "diff-hl-%s" type)) nil
+                        :inherit nil :foreground color :background 'unspecified)))
+
+(with-eval-after-load 'diff-hl
+  (when (fboundp 'define-fringe-bitmap)
+    (my/diff-hl-define-github-bitmaps)
+    (setq diff-hl-fringe-bmp-function #'my/diff-hl-github-bitmap))
+  (my/diff-hl-apply-github-colors))
+
 ;; Emacs の外の git（ターミナルや Claude の commit・add など）に合わせて色を描き直す ################
 ;; diff-hl は保存・読み直し・magit のときしか描き直さないので、外で commit しても色が残る。
 ;; そこで、開いているファイルのリポジトリの git のフォルダ（.git）を見張り、変わったら描き直す。

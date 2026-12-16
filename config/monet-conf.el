@@ -2,8 +2,9 @@
 ;; Claude Code ################
 ;; Claude Code を Emacs の中のターミナル（eat）で動かし、Monet で Emacs とつなぐ（Claude Code の IDE 連携）
 ;; 開いているファイル・選択範囲・エラー（flycheck と flymake）が Claude に伝わり、
-;; Claude の変更案は元のファイルのバッファの中に、塊ごとに「元（赤）」と「Claude（緑）」で表示される
-;; （n/p 移動、a Claude の案、r 元のまま、y 確定、q 取り消し。詳しくは monet-inline-diff.el）
+;; Claude の変更案は元のファイルのバッファの中に、消える行（赤）と増える行（緑）で表示される
+;; （y/Y 行・塊を反映、n/N 行・塊を元のまま、TAB/S-TAB 塊の移動、C-c C-c 確定、q 取り消し、
+;;   e 手で直す。詳しくは monet-inline-diff.el）
 ;; 使い方: F6 で、今のプロジェクトの Claude を開く／隠す（なければ起動する）
 ;;         ほかの操作は C-c c（r: 選択範囲を送る、e: 今の行のエラーを直させる、
 ;;         s: 指示を書いて送る、b: Claude に切り替え、k: 終了）
