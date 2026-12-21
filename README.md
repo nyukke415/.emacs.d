@@ -1,6 +1,6 @@
 # .emacs.d
 
-Emacs 30 以降で使う（eglot と claude-code.el のため）。`init.el` が `config/` の設定を順に読み込み、足りないパッケージは起動時に自動で入る。M-x customize で変えた設定とインストール済みパッケージの一覧は `custom.el` に書かれる（git には入れない）。
+Emacs 29.1 以降で使う（Mac は emacs-mac 29、Linux は 30）。`init.el` が `config/` の設定を順に読み込み、足りないパッケージは起動時に自動で入る。M-x customize で変えた設定とインストール済みパッケージの一覧は `custom.el` に書かれる（git には入れない）。
 
 ## 環境ごとの設定
 Linux と macOS で使う。OS やマシンで変わるもの（メモのファイル、フォント、ファイルを開くコマンド、Processing の場所など）は `config/env-conf.el` に変数としてまとめてある。
@@ -8,7 +8,6 @@ Linux と macOS で使う。OS やマシンで変わるもの（メモのファ�
 
 - macOS では、GUI の Emacs にシェルの PATH を取り込む（exec-path-from-shell）。dired の削除は `~/.Trash` へ。
 - フォントが入っていなければ既定のフォントのまま起動する。
-- C-F6（Terminator で Claude Code を開く）は Terminator が入っているときだけ使える。
 
 ## 外部ツール
 node・npm・pandoc は OS のパッケージで入れ、ほかのツールは sudo なしで `~/.local` に入れる。
@@ -16,6 +15,7 @@ node・npm・pandoc は OS のパッケージで入れ、ほかのツールは s
 ```sh
 npm config set prefix ~/.local
 npm install -g pyright @github/copilot-language-server \
+  @github/copilot @agentclientprotocol/claude-agent-acp \
   textlint textlint-rule-preset-japanese textlint-plugin-latex2e \
   textlint-rule-no-hankaku-kana textlint-rule-no-mixed-zenkaku-and-hankaku-alphabet
 ```
@@ -23,6 +23,7 @@ npm install -g pyright @github/copilot-language-server \
 ## 最初の起動
 - pdf-tools が epdfinfo をビルドするか聞くので y と答える。
 - `M-x copilot-login` で GitHub にログインする（Copilot Free）。
+- AI とのチャット（ai-chat）で Copilot を使うなら、ターミナルで `copilot login` を一度実行する。Claude は Claude Code（`claude`）にログインしてあれば使える。
 
 ## 主な設定
 ファイルはすべて config/ の下。
@@ -46,7 +47,7 @@ npm install -g pyright @github/copilot-language-server \
 ### AI
 | 機能 | ファイル |
 | --- | --- |
-| Claude Code（Monet で Emacs とつなぐ） | monet-conf.el、monet-inline-diff.el（変更案の表示） |
+| AI とのチャット（Claude・Copilot を同じ操作で。F6 と C-z の後のキー） | ai-chat-conf.el（中身は lisp/ai-chat/） |
 | AI の補完（copilot.el） | copilot-conf.el |
 
 ### 補完・編集

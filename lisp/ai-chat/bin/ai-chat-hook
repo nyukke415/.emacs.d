@@ -1,0 +1,44 @@
+#!/bin/sh
+# ai-chat-hook AGENT [post]
+#
+# Run by an AI agent's tool hooks (see ai-chat-hook.el).  Hands the tool
+# call, read as JSON on stdin, to the Emacs that started the agent and
+# prints Emacs's answer as JSON on stdout.  Before a call, the answer
+# comes once the user has reviewed the change; after a call ("post"),
+# it may add a note to the call's result.  An empty answer lets the
+# agent go on as usual.
+#
+# This script waits until Emacs has written its answer, however long
+# that takes (it stops only if that Emacs goes away); how long the agent
+# waits for it is bounded by the agent's own hook timeout, which
+# `ai-chat-hook-timeout' sets in the hook settings ai-chat gives it.
+#
+# Does nothing unless ai-chat started the agent: ai-chat sets
+# AI_CHAT_SOCKET (the Emacs server socket) or AI_CHAT_SERVER_FILE (for a
+# TCP server), and AI_CHAT_EMACSCLIENT.
+
+# The server of that Emacs: a local socket, or the file of a TCP server.
+if [ -n "$AI_CHAT_SOCKET" ]; then
+    server="--socket-name=$AI_CHAT_SOCKET"
+    alive() { [ -S "$AI_CHAT_SOCKET" ]; }
+elif [ -n "$AI_CHAT_SERVER_FILE" ]; then
+    server="--server-file=$AI_CHAT_SERVER_FILE"
+    alive() { [ -e "$AI_CHAT_SERVER_FILE" ]; }
+else
+    exit 0
+fi
+
+dir=$(mktemp -d "${TMPDIR:-/tmp}/ai-chat-hook.XXXXXX") || exit 0
+trap 'rm -rf "$dir"' EXIT
+cat > "$dir/request.json"
+
+"${AI_CHAT_EMACSCLIENT:-emacsclient}" "$server" \
+    --eval "(ai-chat-hook-request \"$1\" \"$dir\" \"$2\")" >/dev/null 2>&1 || exit 0
+
+# Emacs writes the answer once the user has decided.  Stop waiting if
+# that Emacs goes away.
+while [ ! -e "$dir/response.json" ]; do
+    alive || exit 0
+    sleep 0.2
+done
+cat "$dir/response.json"

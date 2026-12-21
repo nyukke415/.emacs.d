@@ -1,0 +1,644 @@
+;;; ai-chat-hook.el --- Review AI edits through the agents' own hooks -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 nyukke415
+
+;; Author: nyukke415
+;; Version: 0.1.0
+;; Keywords: tools, convenience
+;; URL: https://github.com/nyukke415/.emacs.d
+
+;; This file is not part of GNU Emacs.
+
+;; This program is free software; you can redistribute it and/or modify
+;; it under the terms of the GNU General Public License as published by
+;; the Free Software Foundation, either version 3 of the License, or
+;; (at your option) any later version.
+
+;; This program is distributed in the hope that it will be useful,
+;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;; GNU General Public License for more details.
+
+;; You should have received a copy of the GNU General Public License
+;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;; Claude Code and GitHub Copilot CLI run a hook before and after each
+;; tool call, and the one before may change the call's arguments.
+;; ai-chat points those hooks at bin/ai-chat-hook, which hands each file
+;; edit to Emacs.  There are two ways to review, as
+;; `ai-chat-hook-review-style' says:
+;;
+;; - `batch' (as in VS Code): an edit goes through at once.  Emacs keeps
+;;   the text the file had before the agent first touched it and shows,
+;;   with `ai-chat-diff-review', everything the agent changed since; a
+;;   further edit of the same file updates that review
+;;   (`ai-chat-diff-update').  The agent never waits.  What the user
+;;   finally leaves out is written back, and the agent is told with the
+;;   next message (`ai-chat-hook-take-notes').
+;; - `each': every edit waits for its review; what the user accepts goes
+;;   back to the agent as the new arguments of the call, so the agent
+;;   writes exactly the accepted text and knows it did.
+;;
+;; The files that go with this one: ai-chat-hook-adapters.el reads each
+;; agent's tool calls and writes the answers it expects (Claude Code and
+;; Copilot CLI), and ai-chat-hook-shell.el deals with shell commands that
+;; write files.
+
+;;; Code:
+
+(require 'subr-x)
+(require 'map)
+(require 'seq)
+(require 'server)
+(require 'ai-chat-diff)
+(require 'ai-chat-hook-adapters)
+(require 'ai-chat-hook-shell)
+
+(defgroup ai-chat-hook nil
+  "Review AI edits through the agents' own hooks."
+  :group 'ai-chat
+  :prefix "ai-chat-hook-")
+
+;;;; Options
+
+(defcustom ai-chat-hook-review-style 'batch
+  "When the agent's file edits are reviewed.
+The value `batch' makes edits at once and has them come up for review
+as they are made; review them whenever you like, as in VS Code.  The
+value `each' has every edit wait until you have reviewed it.
+`ai-chat-review-style' switches it."
+  :type '(choice (const :tag "All at once, the agent goes on" batch)
+                 (const :tag "Each edit, the agent waits" each))
+  :group 'ai-chat-hook)
+
+(defcustom ai-chat-hook-call-timeout 60
+  "Seconds an edit call may run before it is taken as having failed.
+A call that fails never says it is done; once this long has passed the
+file can settle again."
+  :type 'natnum
+  :group 'ai-chat-hook)
+
+;;;; Messages
+
+;; Text the agent or the user reads.  A backslash-bracket command name stands
+;; for the key of that command, as `substitute-command-keys' shows it.
+
+(defcustom ai-chat-hook-unsaved-reason
+  "%s has unsaved changes in the user's editor, so it cannot be changed now. \
+Tell the user, and try again once they have saved it."
+  "What the agent is told when it edits a file whose buffer has unsaved changes.
+%s stands for the file."
+  :type 'string
+  :group 'ai-chat-hook)
+
+(defcustom ai-chat-hook-reviewing-reason
+  "The user is still reviewing your previous change to %s. Try this change \
+again after that review."
+  "What the agent is told when it edits a file under review in the `each' style.
+%s stands for the file."
+  :type 'string
+  :group 'ai-chat-hook)
+
+(defcustom ai-chat-hook-review-note
+  "The user reviewed your changes to %s in Emacs and did not keep all of \
+them. This diff turns what you wrote into what the file holds now. Base \
+further work on the file as it is now, and do not redo what the user left \
+out unless asked to.\n%s"
+  "What the agent is told about a file the user did not keep whole.
+That is a file reviewed in the `batch' style; the agent is told with its
+next message.  The first %s stands for the file, the second for the
+diff."
+  :type 'string
+  :group 'ai-chat-hook)
+
+(defcustom ai-chat-hook-partial-note
+  "The user reviewed this edit in Emacs and accepted only part of it. \
+%s now holds exactly what this edit wrote; every other line kept its \
+original text. Base further work on the file as it is now, and do not \
+redo the parts the user left out unless asked to."
+  "What the agent is told after an edit the user accepted only in part.
+%s stands for the file."
+  :type 'string
+  :group 'ai-chat-hook)
+
+(defcustom ai-chat-hook-busy-reason
+  "%s is still writing %s; try again in a moment."
+  "What the user is told when a review cannot end as its file is being written.
+The first %s stands for the change, the second for the file."
+  :type 'string
+  :group 'ai-chat-hook)
+
+(defcustom ai-chat-hook-server-name-format "%s-ai-chat-%d"
+  "Name of this Emacs's server when another Emacs owns `server-name'.
+The first %s stands for `server-name', %d for the process id of Emacs."
+  :type 'string
+  :group 'ai-chat-hook)
+
+(defcustom ai-chat-hook-no-server-message
+  "ai-chat: could not start the Emacs server, which the review hook needs"
+  "What the user is told when the Emacs server cannot be started."
+  :type 'string
+  :group 'ai-chat-hook)
+
+(defcustom ai-chat-hook-server-changed-message
+  "The Emacs server changed since the agent started, so its edits are not \
+reviewed; start the chat again (\\[ai-chat-new-conversation])"
+  "What the user is told when running agents can no longer reach this Emacs."
+  :type 'string
+  :group 'ai-chat-hook)
+
+(defcustom ai-chat-hook-changed-reason
+  "%s changed on disk; the review shows that now"
+  "Why a review cannot end: the file changed on disk, which it now shows.
+%s stands for the file."
+  :type 'string
+  :group 'ai-chat-hook)
+
+(defcustom ai-chat-hook-waiting-message
+  "ai-chat: the change to %s waits for review: \\[ai-chat-review-changes]"
+  "What the user is told when a change comes up for review without being shown.
+%s stands for the file; \\=\\[COMMAND] for the key of COMMAND, as in
+`substitute-command-keys'."
+  :type 'string
+  :group 'ai-chat-hook)
+
+(defcustom ai-chat-hook-quit-question "%d changes by the AI are not reviewed yet; quit anyway? "
+  "Question asked when Emacs is killed with changes not reviewed.
+%d stands for their number."
+  :type 'string
+  :group 'ai-chat-hook)
+
+(defcustom ai-chat-hook-error-message "ai-chat: could not show the change: %s"
+  "What the user is told when a hook request fails.
+%s stands for the error."
+  :type 'string
+  :group 'ai-chat-hook)
+
+;;;; State
+
+(defvar ai-chat-hook--given-address nil
+  "The server address last given to an agent: (VARIABLE . VALUE).")
+
+(defvar ai-chat-hook--batches (make-hash-table :test 'equal)
+  "Table of the changes in the `batch' style, from the first edit on.
+A file's entry stays until its review ends.  It is a plist with the
+keys :agent-text (what the agent last wrote), :baseline (the text
+before the agent's first edit), :created (non-nil when the agent made
+the file), :title and :agent.")
+
+(defvar ai-chat-hook--in-flight (make-hash-table :test 'equal)
+  "File -> plist of the edit calls let through and not done yet.
+Keys: :before (the text of the file before the first of them), :existed,
+:calls (how many) and :time (when the last one started).")
+
+(defvar ai-chat-hook--review-notes nil
+  "Notes for the agents about batches reviewed, newest first.
+Each is a plist: :file, :agent (the name of the adapter of the agent
+that made the change, which the note is for) and :text.")
+
+(defvar ai-chat-hook--notes (make-hash-table :test 'equal)
+  "Tool call id -> note for the agent once the call is done.")
+
+;;;; Connecting to Emacs
+
+(defun ai-chat-hook--emacsclient ()
+  "The emacsclient that belongs to this Emacs."
+  (seq-find #'file-executable-p
+            (list (expand-file-name "emacsclient" invocation-directory)
+                  (expand-file-name "bin/emacsclient" invocation-directory)
+                  (or (executable-find "emacsclient") "emacsclient"))))
+
+(defun ai-chat-hook--own-server-p ()
+  "Return non-nil if this Emacs has a server of its own running.
+`server-running-p' is not enough: it also holds when another Emacs owns
+the server of `server-name'."
+  (and (bound-and-true-p server-process) (process-live-p server-process)))
+
+(defun ai-chat-hook--free-server-name ()
+  "Return a server name that no other Emacs owns.
+That is `server-name', or one of this Emacs's own when it is taken."
+  (if (server-running-p server-name)
+      (format ai-chat-hook-server-name-format server-name (emacs-pid))
+    server-name))
+
+(defun ai-chat-hook--start-server ()
+  "Start the server of this Emacs, under a name no other Emacs owns."
+  (let ((server-name (ai-chat-hook--free-server-name)))
+    (server-start))
+  (unless (ai-chat-hook--own-server-p)
+    (error "%s" ai-chat-hook-no-server-message)))
+
+(defun ai-chat-hook--server-address ()
+  "Return (VARIABLE . VALUE) that lead the hook script to this Emacs's server.
+A local server is found by its socket, a TCP one by its server file."
+  (cons (if (stringp (process-contact server-process :local))
+            "AI_CHAT_SOCKET"
+          "AI_CHAT_SERVER_FILE")
+        (process-get server-process :server-file)))
+
+(defun ai-chat-hook-environment ()
+  "Return environment variables (\"NAME=VALUE\") to reach this Emacs.
+Start the server of this Emacs when it is not running."
+  (unless (ai-chat-hook--own-server-p)
+    (ai-chat-hook--start-server))
+  (let ((address (ai-chat-hook--server-address)))
+    (setq ai-chat-hook--given-address address)
+    (list (concat (car address) "=" (cdr address))
+          (concat "AI_CHAT_EMACSCLIENT=" (ai-chat-hook--emacsclient)))))
+
+(defun ai-chat-hook-server-problem ()
+  "Return why running agents may not reach this Emacs, or nil.
+The server they were told of stops when `server-start' is called again,
+for instance to restart it under another name."
+  (when (and ai-chat-hook--given-address
+             (not (and (ai-chat-hook--own-server-p)
+                       (equal (ai-chat-hook--server-address) ai-chat-hook--given-address))))
+    ai-chat-hook-server-changed-message))
+
+(defun ai-chat-hook--respond (directory output)
+  "Hand OUTPUT (an alist, or nil for no decision) to the hook waiting in DIRECTORY."
+  (let ((file (expand-file-name "response.json" directory)))
+    (when (file-directory-p directory)
+      (let ((temporary (concat file ".tmp"))
+            (coding-system-for-write 'utf-8-unix))
+        (with-temp-file temporary
+          (when output (insert (json-serialize output))))
+        (rename-file temporary file t)))))
+
+(defun ai-chat-hook--read-request (directory)
+  "The hook input left in DIRECTORY."
+  (json-parse-string (ai-chat-hook-file-text (expand-file-name "request.json" directory) 'utf-8)
+                     :object-type 'alist :false-object :false :null-object :null))
+
+(defun ai-chat-hook--remember-partial (adapter input change final)
+  "Remember to tell the agent when FINAL is only part of CHANGE.
+ADAPTER and INPUT identify the tool call."
+  (when-let* (((not (string= final (plist-get change :proposed))))
+              (id (funcall (plist-get adapter :call-id) input)))
+    (puthash id (format ai-chat-hook-partial-note (plist-get change :file))
+             ai-chat-hook--notes)))
+
+(defun ai-chat-hook--refresh-buffers ()
+  "Revert the buffers whose files differ on disk and that have no unsaved edits.
+An agent may change a file without a review (by a command, say); the
+buffer then shows the new text at once rather than when auto-revert
+gets to it.  A batch review takes the new text in."
+  (dolist (buffer (buffer-list))
+    (when-let* ((file (buffer-file-name buffer)))
+      (cond ((ai-chat-hook--review-buffer file) (ai-chat-hook--catch-up file))
+            ((or (not (file-exists-p file)) (verify-visited-file-modtime buffer)
+                 (buffer-modified-p buffer) (ai-chat-diff-review-p buffer)))
+            (t (with-current-buffer buffer (revert-buffer t t t)))))))
+
+(defun ai-chat-hook--unavailable-reason (file)
+  "Why the agent may not edit FILE now, or nil when it may.
+The user may be editing it, or reviewing an edit that waits for them."
+  (when-let* ((buffer (find-buffer-visiting file)))
+    (cond ((ai-chat-diff-review-p buffer)
+           ;; Only a review in the `batch' style takes further edits in.
+           (and (or (eq ai-chat-hook-review-style 'each)
+                    (not (gethash file ai-chat-hook--batches)))
+                (format ai-chat-hook-reviewing-reason file)))
+          ((buffer-modified-p buffer)
+           (format ai-chat-hook-unsaved-reason file)))))
+
+;;;; Reviewing each edit
+
+(defun ai-chat-hook--review-each (adapter input change directory)
+  "Show CHANGE, the tool call INPUT of ADAPTER, for review; answer in DIRECTORY."
+  (unless (ai-chat-diff-review
+           (plist-get change :file) (plist-get change :proposed)
+           :title (ai-chat-hook--title adapter)
+           :on-accept (lambda (final)
+                        (ai-chat-hook--remember-partial adapter input change final)
+                        (ai-chat-hook--respond
+                         directory (funcall (plist-get adapter :allow) change final)))
+           :on-reject (lambda ()
+                        (ai-chat-hook--respond
+                         directory (funcall (plist-get adapter :deny) change))))
+    ;; Nothing to review here (a new file, say): the agent asks as usual.
+    (ai-chat-hook--respond directory nil)))
+
+(defun ai-chat-hook--title (adapter)
+  "How a change by the agent of ADAPTER is named in messages."
+  (format "%s's change" (capitalize (symbol-name (plist-get adapter :name)))))
+
+;;;; Reviewing in batches
+
+(defun ai-chat-hook--flight (file)
+  "Return the plist of the unfinished edits of FILE, or nil.
+See `ai-chat-hook--in-flight'.  An edit older than
+`ai-chat-hook-call-timeout' is forgotten."
+  (when-let* ((flight (gethash file ai-chat-hook--in-flight)))
+    (if (< (- (float-time) (plist-get flight :time)) ai-chat-hook-call-timeout)
+        flight
+      (remhash file ai-chat-hook--in-flight)
+      nil)))
+
+(defun ai-chat-hook--start-call (file)
+  "Note that an edit call of FILE begins; keep FILE's text for the review."
+  (let ((flight (ai-chat-hook--flight file)))
+    (puthash file
+             (if flight
+                 (plist-put (plist-put flight :calls (1+ (plist-get flight :calls)))
+                            :time (float-time))
+               (list :before (ai-chat-hook-file-text file) :existed (file-exists-p file)
+                     :calls 1 :time (float-time)))
+             ai-chat-hook--in-flight)))
+
+(defun ai-chat-hook--let-through (adapter files directory)
+  "Let the edit call of the agent of ADAPTER, which edits FILES, go through.
+Answer in DIRECTORY.  The text of each file before it is kept for the
+review that follows."
+  (mapc #'ai-chat-hook--start-call files)
+  (ai-chat-hook--respond directory (funcall (plist-get adapter :allow) nil nil)))
+
+(defun ai-chat-hook--call-done (file)
+  "Note that an edit call of FILE is done; return what was in flight before."
+  (when-let* ((flight (ai-chat-hook--flight file)))
+    (if (> (plist-get flight :calls) 1)
+        (puthash file (plist-put (copy-sequence flight) :calls (1- (plist-get flight :calls)))
+                 ai-chat-hook--in-flight)
+      (remhash file ai-chat-hook--in-flight))
+    flight))
+
+(defun ai-chat-hook--review-buffer (file)
+  "The buffer showing the batch review of FILE, or nil."
+  (when-let* (((gethash file ai-chat-hook--batches))
+              (buffer (find-buffer-visiting file)))
+    (and (ai-chat-diff-review-p buffer) buffer)))
+
+(defun ai-chat-hook--know-disk (buffer)
+  "Make BUFFER take its file as it is on disk now as known, gone or not."
+  (with-current-buffer buffer
+    (set-visited-file-modtime (unless (file-exists-p buffer-file-name) -1))))
+
+(defun ai-chat-hook--catch-up (file)
+  "Show in the batch review of FILE what changed on disk since, if anything.
+A file deleted counts as empty.  Return non-nil when the review changed."
+  (when-let* ((buffer (ai-chat-hook--review-buffer file))
+              (entry (gethash file ai-chat-hook--batches))
+              (now (ai-chat-hook-file-text file (buffer-local-value 'buffer-file-coding-system buffer)))
+              (base (plist-get entry :agent-text))
+              ;; The buffer knows the file as it is now, so editing it
+              ;; asks nothing, even when only its time changed.
+              ((progn (ai-chat-hook--know-disk buffer) t))
+              ((not (string= base now))))
+    (puthash file (plist-put entry :agent-text now) ai-chat-hook--batches)
+    (ai-chat-diff-update buffer base now)
+    (when (ai-chat-diff-review-p buffer)
+      (ai-chat-hook--present file buffer))
+    t))
+
+(defun ai-chat-hook--tell-waiting (file)
+  "Tell the user that the change to FILE waits for review."
+  (message "%s" (format (substitute-command-keys ai-chat-hook-waiting-message)
+                        (file-name-nondirectory file))))
+
+(defun ai-chat-hook--present (file buffer)
+  "Bring the review of FILE in BUFFER to the user's eyes while the agent works.
+It is shown where `ai-chat-diff-window-function' allows; else a
+message says that it waits."
+  (unless (ai-chat-diff-display buffer)
+    (ai-chat-hook--tell-waiting file)))
+
+(defun ai-chat-hook--edited (adapter file flight reviewing)
+  "Show what the agent of ADAPTER changed in FILE.
+FLIGHT is what `ai-chat-hook--call-done' gave for the call, or nil.
+REVIEWING is non-nil when FILE was under review as the call ended: the
+review takes the change in, and if that ends it, nothing more is shown."
+  (let ((entry (gethash file ai-chat-hook--batches)))
+    (cond
+     (reviewing (ai-chat-hook--catch-up file))
+     ;; A waiting change the call left as it was stays waiting.
+     ((and entry (string= (ai-chat-hook-file-text file) (plist-get entry :agent-text))))
+     ;; A file the agent deleted is reviewed too: keeping it writes it back.
+     ((and flight (or (file-exists-p file) (plist-get flight :existed)))
+      (ai-chat-hook--start-review adapter file flight entry)))))
+
+(defun ai-chat-hook--start-review (adapter file flight entry)
+  "Review what the agent of ADAPTER changed in FILE in the call FLIGHT.
+ENTRY is the change of FILE that waits already, if any: the review
+starts from its baseline."
+  (let* ((baseline (if entry (plist-get entry :baseline) (plist-get flight :before))))
+    (puthash file (list :agent-text (ai-chat-hook-file-text file) :baseline baseline
+                        :created (if entry (plist-get entry :created)
+                                   (not (plist-get flight :existed)))
+                        :title (ai-chat-hook--title adapter)
+                        :agent (plist-get adapter :name))
+             ai-chat-hook--batches)
+    (ai-chat-hook--show-batch file)))
+
+(defun ai-chat-hook--settle-blocker (file)
+  "Why the batch review of FILE cannot end now, or nil.
+The agent may be writing FILE, or FILE changed on disk: the review then
+shows that first."
+  (cond ((ai-chat-hook--flight file)
+         (format ai-chat-hook-busy-reason
+                 (plist-get (gethash file ai-chat-hook--batches) :title)
+                 (file-name-nondirectory file)))
+        ;; Written again with the same text, it has nothing new to show.
+        ((and (ai-chat-hook--stale-p file) (ai-chat-hook--catch-up file))
+         (format ai-chat-hook-changed-reason (file-name-nondirectory file)))))
+
+(defun ai-chat-hook--stale-p (file)
+  "Non-nil when FILE changed on disk since its review buffer last knew it.
+That includes FILE being deleted; saving the buffer is not a change."
+  (when-let* ((buffer (ai-chat-hook--review-buffer file)))
+    (not (verify-visited-file-modtime buffer))))
+
+(defun ai-chat-hook--show-batch (file)
+  "Show the change of FILE kept in `ai-chat-hook--batches' for review.
+It is the change from its baseline to what FILE holds now (nothing,
+when the file is gone).  Return its buffer, or nil when it cannot be
+shown now (the user is editing the file, say); the change then waits."
+  (let* ((entry (gethash file ai-chat-hook--batches))
+         (now (ai-chat-hook-file-text file)))
+    (cond
+     ;; Nothing to show: deleting an empty file is no change of its text.
+     ((string= now (plist-get entry :baseline))
+      (remhash file ai-chat-hook--batches)
+      nil)
+     ((ai-chat-diff-review
+       file now
+       :title (plist-get entry :title)
+       :original (plist-get entry :baseline)
+       :restore 'result
+       :on-accept (lambda (final) (ai-chat-hook--settle file final))
+       :on-reject (lambda ()
+                    (ai-chat-hook--settle
+                     file (with-current-buffer (find-buffer-visiting file) (ai-chat-diff-buffer-text))))
+       :on-abandon (lambda () (ai-chat-hook--tell-waiting file))
+       :on-revert (lambda () (ai-chat-hook--show-batch file))
+       :can-end (lambda () (ai-chat-hook--settle-blocker file)))
+      (let ((buffer (find-buffer-visiting file)))
+        ;; The review shows FILE as it is now, gone or not.
+        (ai-chat-hook--know-disk buffer)
+        (ai-chat-hook--present file buffer)
+        buffer))
+     (t (ai-chat-hook--tell-waiting file)
+        nil))))
+
+(defun ai-chat-hook--write-buffer (buffer)
+  "Write the text of BUFFER to its file without saving it as a command does.
+Nothing asks, and no save hook changes the text."
+  (with-current-buffer buffer
+    (let ((text (ai-chat-diff-buffer-text))
+          (file buffer-file-name)
+          (coding-system-for-write buffer-file-coding-system))
+      ;; The buffer must not count as out of date, or writing asks
+      ;; whether to edit it anyway.
+      (set-visited-file-modtime)
+      (make-directory (file-name-directory file) t)
+      (with-temp-buffer
+        (insert text)
+        (write-region nil nil file nil 'silent))
+      (set-visited-file-modtime)
+      (set-buffer-modified-p nil))))
+
+(defun ai-chat-hook--settle (file final)
+  "End the batch of FILE, which the user decided should hold FINAL.
+FILE's buffer holds FINAL already."
+  (let ((entry (gethash file ai-chat-hook--batches))
+        (buffer (find-buffer-visiting file)))
+    (remhash file ai-chat-hook--batches)
+    ;; An empty result of a file the agent made or deleted is no file.
+    (cond ((and (string-empty-p final)
+                (or (plist-get entry :created) (not (file-exists-p file))))
+           (when (file-exists-p file) (delete-file file))
+           (when buffer
+             (with-current-buffer buffer (set-buffer-modified-p nil))
+             ;; Not from inside the command that ended the review.
+             (run-at-time 0 nil (lambda ()
+                                  (when (and (buffer-live-p buffer) (not (buffer-modified-p buffer)))
+                                    (kill-buffer buffer))))))
+          (buffer (ai-chat-hook--write-buffer buffer)))
+    (when-let* ((agent-text (plist-get entry :agent-text))
+                ((not (string= final agent-text))))
+      (push (list :file file :agent (plist-get entry :agent)
+                  :text (format ai-chat-hook-review-note file
+                                (ai-chat-diff-unified agent-text final
+                                                      (file-name-nondirectory file))))
+            ai-chat-hook--review-notes))))
+
+(defun ai-chat-hook-take-notes (agent directory)
+  "Take the notes for AGENT (an adapter name) about reviewed files in DIRECTORY.
+Return their texts, oldest first; they are not given again."
+  (let ((taken (seq-filter (lambda (note)
+                             (and (eq (plist-get note :agent) agent)
+                                  (file-in-directory-p (plist-get note :file) directory)))
+                           ai-chat-hook--review-notes)))
+    (setq ai-chat-hook--review-notes (seq-difference ai-chat-hook--review-notes taken #'eq))
+    (nreverse (mapcar (lambda (note) (plist-get note :text)) taken))))
+
+(defun ai-chat-hook-pending-files ()
+  "Files with an edit in the `batch' style that waits for a review."
+  (hash-table-keys ai-chat-hook--batches))
+
+(defun ai-chat-hook-show-waiting ()
+  "Show the edits that wait for review with no buffer showing them.
+Return the buffers now showing them."
+  (delq nil (mapcar (lambda (file)
+                      (unless (ai-chat-hook--review-buffer file)
+                        (ai-chat-hook--show-batch file)))
+                    (ai-chat-hook-pending-files))))
+
+(defun ai-chat-hook-unreviewed-count ()
+  "Return how many files are under review or wait for a review."
+  (length (seq-uniq (append (mapcar (lambda (buffer) (buffer-local-value 'buffer-file-name buffer))
+                                    (ai-chat-diff-review-buffers))
+                            (ai-chat-hook-pending-files)))))
+
+(defun ai-chat-hook--confirm-quit ()
+  "Ask before Emacs is killed with edits not reviewed.
+For `kill-emacs-query-functions'."
+  (let ((count (ai-chat-hook-unreviewed-count)))
+    (or (zerop count) (yes-or-no-p (format ai-chat-hook-quit-question count)))))
+
+(add-hook 'kill-emacs-query-functions #'ai-chat-hook--confirm-quit)
+
+;;;; Answering the hooks
+
+(defun ai-chat-hook--post-note (adapter input)
+  "The note for the agent of ADAPTER after the tool call INPUT, or nil.
+That is the note about the call itself and the notes about files
+reviewed in its directory."
+  (let* ((id (funcall (plist-get adapter :call-id) input))
+         (note (and id (gethash id ai-chat-hook--notes)))
+         (directory (let ((cwd (map-elt input 'cwd))) (and (stringp cwd) cwd)))
+         (texts (append (and note (list note))
+                        (and directory
+                             (ai-chat-hook-take-notes (plist-get adapter :name) directory)))))
+    (when note (remhash id ai-chat-hook--notes))
+    (and texts (string-join texts "\n\n"))))
+
+(defun ai-chat-hook--after (agent directory)
+  "Answer the after-tool hook of AGENT in DIRECTORY with the notes for it.
+Also show in Emacs whatever the call changed on disk."
+  (let* ((adapter (ai-chat-hook-adapter agent))
+         (input (ai-chat-hook--read-request directory))
+         (calls (mapcar (lambda (file)
+                          (list file (ai-chat-hook--call-done file)
+                                (and (ai-chat-hook--review-buffer file) t)))
+                        (funcall (plist-get adapter :files) input)))
+         (note (ai-chat-hook--post-note adapter input)))
+    ;; First the buffers show what is on disk now, so nothing asks
+    ;; whether to read a changed file again.
+    (ai-chat-hook--refresh-buffers)
+    (pcase-dolist (`(,file ,flight ,reviewing) calls)
+      (ai-chat-hook--edited adapter file flight reviewing))
+    (ai-chat-hook--respond directory (and note (funcall (plist-get adapter :note) note)))))
+
+(defun ai-chat-hook--files-for (adapter input each)
+  "Return (CHANGE . FILES) for the tool call INPUT of ADAPTER.
+FILES are the files the call edits.  When EACH, the call is read as a
+change to review, and its file is the only one; else (a batch needs
+only the files) CHANGE is nil."
+  (if each
+      (let ((change (funcall (plist-get adapter :read) input)))
+        (cons change (and change (list (plist-get change :file)))))
+    (cons nil (funcall (plist-get adapter :files) input))))
+
+(defun ai-chat-hook--review (agent directory)
+  "Answer the before-tool hook of AGENT in DIRECTORY.
+A file edit is reviewed as `ai-chat-hook-review-style' says."
+  (let* ((adapter (ai-chat-hook-adapter agent))
+         (input (ai-chat-hook--read-request directory))
+         (refusal (ai-chat-hook-shell-refusal adapter input))
+         (each (eq ai-chat-hook-review-style 'each))
+         (plan (and (not refusal) (ai-chat-hook--files-for adapter input each)))
+         (change (car plan))
+         (files (cdr plan))
+         (unavailable (seq-some #'ai-chat-hook--unavailable-reason files)))
+    (cond
+     ;; A shell command that would change a file without a review.
+     (refusal (ai-chat-hook--respond directory refusal))
+     ;; Not a file edit (or one `each' cannot show): the agent goes on as
+     ;; it usually does.
+     ((null files) (ai-chat-hook--respond directory nil))
+     (unavailable
+      (ai-chat-hook--respond directory (funcall (plist-get adapter :deny) change unavailable)))
+     (each (ai-chat-hook--review-each adapter input change directory))
+     (t (ai-chat-hook--let-through adapter files directory)))))
+
+;;;###autoload
+(defun ai-chat-hook-request (agent directory &optional event)
+  "Entry point for bin/ai-chat-hook: answer the hook of AGENT in DIRECTORY.
+AGENT is the adapter name as a string.  EVENT is \"post\" after a tool
+call; otherwise the call is about to run and is reviewed.  Returns at
+once; the answer is written to DIRECTORY when it is ready."
+  (run-at-time 0 nil
+               (lambda ()
+                 (condition-case err
+                     (if (equal event "post")
+                         (ai-chat-hook--after (intern agent) directory)
+                       (ai-chat-hook--review (intern agent) directory))
+                   (error
+                    (message ai-chat-hook-error-message (error-message-string err))
+                    (ai-chat-hook--respond directory nil)))))
+  t)
+
+(provide 'ai-chat-hook)
+;;; ai-chat-hook.el ends here

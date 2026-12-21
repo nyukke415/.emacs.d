@@ -1,6 +1,6 @@
 ;;; -*- lexical-binding: t -*-
 ;; フリンジの使い分け ################
-;;   左: git の変更（diff-hl。見た目は diff-hl-conf.el）と、Claude の変更案の +/-（monet-inline-diff.el）
+;;   左: git の変更（diff-hl。見た目は diff-hl-conf.el）と、AI の変更案の +/-（lisp/ai-chat/ai-chat-diff.el）
 ;;   右: エラー・警告の印（flymake と flycheck）
 ;; フリンジには 1 行に 1 つしか印を出せないので、左右に分けて重ならないようにする。
 ;; エラーの印は、折り返した行では最後の段（右端に折り返しの印がない段）に出す。
@@ -90,8 +90,13 @@
         (overlay-put overlay 'my/fringe-error t)
         (overlay-put overlay 'before-string indicator)))))
 
+(defvar flymake-indicator-type)
 (with-eval-after-load 'flymake
-  (setq flymake-fringe-indicator-position nil) ; flymake 自身は印を出さない
+  ;; flymake 自身は印を出さない。Emacs 30 は余白（マージン）に描くこともあるので、
+  ;; フリンジを使わせたうえで止める（Emacs 29 にはこの変数がない）
+  (when (boundp 'flymake-indicator-type)
+    (setq flymake-indicator-type 'fringes))
+  (setq flymake-fringe-indicator-position nil)
   ;; flymake には印を描いた後のフックがないので、描く関数の後に動かす
   (if (fboundp 'flymake--publish-diagnostics)
       (advice-add 'flymake--publish-diagnostics :after #'my/fringe-refresh-errors)
@@ -103,20 +108,20 @@
 (add-hook 'flycheck-after-syntax-check-hook #'my/fringe-refresh-errors)
 (add-hook 'flycheck-mode-hook #'my/fringe-refresh-errors)
 
-;; Claude の変更案を出している間は、git の帯を隠す ################
+;; AI の変更案を出している間は、git の帯を隠す ################
 ;; 変更案はバッファの中身を書き換えて出すので、diff-hl がそれを編集と見なして帯を出し、
 ;; 変更案の +/- を上書きしてしまう。
 
-(defvar my/inline-diff-mode)
+(defvar ai-chat-diff-mode)
 (defvar-local my/fringe--diff-hl-hidden nil
-  "Claude の変更案のために diff-hl を止めていれば t。")
+  "AI の変更案のために diff-hl を止めていれば t。")
 
-(defun my/fringe-yield-to-claude ()
+(defun my/fringe-yield-to-ai-diff ()
   "変更案を出し始めたら diff-hl を止め、終わったら戻す。"
-  (cond ((and my/inline-diff-mode (bound-and-true-p diff-hl-mode))
+  (cond ((and ai-chat-diff-mode (bound-and-true-p diff-hl-mode))
          (setq my/fringe--diff-hl-hidden t)
          (diff-hl-mode -1))
-        ((and (not my/inline-diff-mode) my/fringe--diff-hl-hidden)
+        ((and (not ai-chat-diff-mode) my/fringe--diff-hl-hidden)
          (setq my/fringe--diff-hl-hidden nil)
          (diff-hl-mode 1))))
-(add-hook 'my/inline-diff-mode-hook #'my/fringe-yield-to-claude)
+(add-hook 'ai-chat-diff-mode-hook #'my/fringe-yield-to-ai-diff)

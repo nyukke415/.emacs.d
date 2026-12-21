@@ -13,4 +13,3 @@
 (diminish 'yas-minor-mode)
 ;; diminish-conf はこれらより先に読み込むので、読み込まれてから隠す
 (with-eval-after-load 'which-key (diminish 'which-key-mode))
-(with-eval-after-load 'monet (diminish 'monet-mode))

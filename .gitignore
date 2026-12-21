@@ -16,3 +16,6 @@ history
 custom.el
 local.el
 markdown-preview-assets
+*~
+agent-shell
+server

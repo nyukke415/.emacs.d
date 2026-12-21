@@ -26,3 +26,6 @@
 
 ;; 大きいファイルとみなす大きさ（これより大きいと textlint・Copilot・eglot を止める。既定は 10MB）
 ;; (setq my/large-file-size (* 20 1024 1024))
+
+;; F6 で、チャットがまだないときに始める AI（claude か copilot。既定は claude）
+;; (setq my/ai-chat-default-backend 'copilot)

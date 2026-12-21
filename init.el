@@ -164,9 +164,8 @@
 (my/load-config "fringe-conf")
 
 (my/load-config "pdf-tools-conf")
-;; Claude Code 連携（claude-code・monet と use-package の :vc は Emacs 30 以上が必要）
-(when (>= emacs-major-version 30)
-  (my/load-config "monet-conf"))
+;; AI とのチャット（Claude・Copilot。中身は lisp/ai-chat/）
+(my/load-config "ai-chat-conf")
 
 ;; M-x customize で変えた設定とパッケージの一覧は custom.el に書かれる（環境ごとに違うので git には入れない）
 (setq custom-file (locate-user-emacs-file "custom.el"))

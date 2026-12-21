@@ -68,23 +68,38 @@
   '("*scratch*" "*Backtrace*" "*Colors*" "*Faces*" "*vc-" "*eshell*" "*terminal*")
   "*Regexps matches buffer names always included tabs.")
 
+;; AI のチャット（右に出す）とその裏方のログは、左のファイル用のタブには出さない
+(defvar my-tabbar-hidden-buffers '("\\`acp-client-")
+  "タブに出さないバッファの名前（正規表現）。")
+(defvar my-tabbar-hidden-modes '(agent-shell-mode)
+  "タブに出さないバッファのメジャーモード。")
+
+(defun my-tabbar-hidden-buffer-p (buffer)
+  "BUFFER をタブに出さないなら non-nil。"
+  (or (seq-some (lambda (re) (string-match-p re (buffer-name buffer)))
+                my-tabbar-hidden-buffers)
+      (apply #'provided-mode-derived-p
+             (buffer-local-value 'major-mode buffer) my-tabbar-hidden-modes)))
+
 (defun my-tabbar-buffer-list ()
   "Return the list of buffers to show in tabs.
-Exclude buffers whose name starts with a space or an asterisk.
-The current buffer and buffers matches `my-tabbar-displayed-buffers'
-are always included."
+Exclude buffers whose name starts with a space or an asterisk, and
+those `my-tabbar-hidden-buffer-p' hides.  The current buffer and
+buffers matches `my-tabbar-displayed-buffers' are always included,
+unless hidden."
   (let* ((hides (list ?\  ?\*))
          (re (regexp-opt my-tabbar-displayed-buffers))
          (cur-buf (current-buffer))
          (tabs (delq nil
                      (mapcar (lambda (buf)
                                (let ((name (buffer-name buf)))
-                                 (when (or (string-match re name)
-                                           (not (memq (aref name 0) hides)))
+                                 (when (and (or (string-match re name)
+                                                (not (memq (aref name 0) hides)))
+                                            (not (my-tabbar-hidden-buffer-p buf)))
                                    buf)))
                              (buffer-list)))))
     ;; Always include the current buffer.
-    (if (memq cur-buf tabs)
+    (if (or (memq cur-buf tabs) (my-tabbar-hidden-buffer-p cur-buf))
         tabs
       (cons cur-buf tabs))))
 (setq tabbar-buffer-list-function 'my-tabbar-buffer-list)
@@ -123,13 +138,13 @@ mouse-3: delete other windows"
 (setq tabbar-select-tab-function 'my-tabbar-buffer-select-tab)
 
 ;; ターミナルからemacsのカレントディレクトリを取得
-;; Claude のペインを選んでいれば、Claude が作業しているフォルダを返す。
+;; AI のチャット（ai-chat）を選んでいれば、AI が作業しているフォルダを返す。
 ;; そうでなければ、今のフレームで最後に使った、ファイルか dired のバッファのディレクトリを返す
-;; （Claude・eshell・*scratch* などは飛ばす）
+;; （チャット・eshell・*scratch* などは飛ばす）
 (defun tabbar-current-directory()
   (interactive)
   (let* ((selected (window-buffer (frame-selected-window (selected-frame))))
-         (buf (if (string-prefix-p "*claude:" (buffer-name selected))
+         (buf (if (and (boundp 'ai-chat-backend) (buffer-local-value 'ai-chat-backend selected))
                   selected
                 (seq-find (lambda (b)
                             (with-current-buffer b
