@@ -17,7 +17,9 @@
 (setq frame-title-format (format "%%f - Emacs@%s" (system-name)))
 
 ;; スクロールバーを消す
-(toggle-scroll-bar nil)
+;; 画面を持たない端末専用のビルドには toggle-scroll-bar がないので、あるときだけ
+(when (fboundp 'toggle-scroll-bar)
+  (toggle-scroll-bar nil))
 
 ;; カーソルの点滅具合
 (blink-cursor-mode 1)
