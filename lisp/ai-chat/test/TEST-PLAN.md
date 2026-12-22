@@ -17,6 +17,8 @@ tries, then the situations and the random combinations.
 | `ai-chat-grid-test.el` | part 7: file state x agent action x user ending, one test each (`ai-chat-grid-test-ACTION-STATE-ENDING`) |
 | `ai-chat-interactive-test.el` | part 8: every command that reads input, through `call-interactively` with RET, a choice and C-g |
 | `ai-chat-multi-agent-test.el` | part 9: a Claude chat and a Copilot chat in one project, notes go to their own agent |
+| `ai-chat-review-list-test.el` | part 10 (below): ending reviews, the review list, quoting changes, the notice of a finished turn; written first, by feature |
+| `ai-chat-review-list-plan-test.el` | part 10: the cases the plan below adds to that file (`ai-chat-rlp-test-...`) |
 | `ai-chat-hook-test.el` | G-J: the agents' hooks, shell writes, bin/ai-chat-hook |
 | `ai-chat-test.el` | K: the chat; `ai-chat--review-window` and the window function alone; the context mode leaves no global hook behind |
 | `ai-chat-situation-test.el` | M: what else happens during a review (revert, mode change, write-file, auto-revert, ...) |
@@ -70,6 +72,7 @@ states only the step it is about; the invariants come from one checker.
 | 8. Interactive forms | every command of the three files that reads input x I; checked: the value, the chat started or not, what was sent |
 | 9. Several agents | A x (post hook, next prompt) in both orders; each note once, to its own agent |
 | 10. Real agents | GUI Emacs with Claude and Copilot, scenarios of part 1, screenshots of each step | the agents' real hook input and the real display |
+| 11. Review list | per feature, its axes below, every class at least once, boundaries alone | features added with the list: ending reviews, hidden reviews, counts, empty files, two agents, the list, quoting changes, turn notices |
 
 ### The model for random tests
 
@@ -153,3 +156,186 @@ sends an empty question).
 - A file without a final newline: rejecting everything still added one.
 - Revert and a major mode change during a review left the agent waiting.
 - A redirection into a quoted file made the command check loop for ever.
+
+## Part 11: review list and related features
+
+(Part 10, "Real agents", is by hand; this part is the unit tests of the
+features that came with the review list.)  Tests are
+in `ai-chat-review-list-test.el` (`ai-chat-rl-test-...`, written first)
+and `ai-chat-review-list-plan-test.el` (`ai-chat-rlp-test-...`, what
+this plan found missing).  Every test names its plan ID (RLn) and SPEC
+item in its docstring or a comment; "existing" below means the test of
+the first file.  Agents are played from outside with the helpers of
+`ai-chat-agent-test`; no agent is started.
+
+### 11.1 `ai-chat-diff.el`: ending, hidden, counts (SPEC 3.2, 5.5, U9, U10, W2)
+
+| Axis | Classes (MECE) |
+| --- | --- |
+| HOW | `finish`; `take`; `keep`; anything else |
+| BUF | omitted (current buffer); another review buffer, called from elsewhere |
+| DEC | nothing decided; some decided, some not; all decided kept (result = original); all decided taken |
+| END | can end; `:can-end` gives a reason |
+| HID | `:hidden` nil (shown, hint said); `:hidden` t (no window, nothing said) |
+| CNT | hunks: one unit; several units in one hunk; 1 hunk; many hunks (50); none undecided |
+
+Boundaries: a result equal to the original counts as reject (U10) for
+`finish` with nothing decided and for `take` after everything was kept;
+a hunk of two units is undecided while one unit is; 50 hunks.
+Combinations: HOW x DEC (the four DEC classes only where HOW can tell
+them apart: finish and take), BUF and END once each with `take`, HID x
+{window, message}, CNT alone (the counts do not depend on the rest).
+
+| ID | Checks | SPEC | Test |
+| --- | --- | --- | --- |
+| RL1 | finish / take / keep with one hunk taken, one undecided: result, state gone, buffer shows the result | U9, U10 | existing `diff-end-ways` |
+| RL2 | result equal to the original (finish with nothing decided; take after all kept) is the reject outcome | U9, U10 | `rlp-test-end-equal-to-original-is-rejected` |
+| RL3 | BUFFER ends that buffer's review, not the current one | 5.5 | existing `diff-end-of-another-buffer` |
+| RL4 | `:can-end` reason is the user error for all three ways, review goes on, then ends | U19 | existing `diff-end-refused-with-a-reason` |
+| RL5 | unknown way is an error and leaves the review | 5.5 | existing `diff-end-rejects-an-unknown-way` |
+| RL6 | `ai-chat-diff-finish` / `-quit` are `finish` / `keep` | U9, U10 | existing `finish-and-quit-delegate-to-end` |
+| RL7 | `:hidden t`: returns the buffer, is a review, no window shows it, no message | W2 | `rlp-test-hidden-review-is-not-shown-or-said` |
+| RL8 | `:hidden nil` (contrast): a window shows it and the hint is said | W2 | `rlp-test-review-not-hidden-is-shown-and-said` |
+| RL9 | counts follow the decisions: (2 . 2), (1 . 2), (0 . 2) | 5.5 | existing `hunk-counts` |
+| RL10 | hunk of several units: undecided while one unit is | 5.5 | existing `hunk-counts-of-a-hunk-with-several-units` |
+| RL11 | counts of another buffer; error outside a review | 5.5 | existing `hunk-counts-of-another-buffer` |
+| RL12 | boundary: 50 hunks, decide 20 | 5.5 | `rlp-test-hunk-counts-of-fifty-hunks` |
+| RL13 | title: given, default, none outside a review | 5.5 | existing `title` |
+| RL14 | goto-first-change: undecided exists / none, moves from the end, other buffer | U15, 5.5 | existing `goto-first-change`, `-in-another-buffer` |
+
+### 11.2 `ai-chat-hook.el`: open, titles, empty files, two agents (SPEC 5.4, 5.5)
+
+| Axis | Classes |
+| --- | --- |
+| OPEN | file shown (review exists); file waiting (batch, no buffer); file unknown (no batch); waiting but its buffer has unsaved text |
+| EMP | made empty (new, now there); deleted empty (was there, now gone); made then removed in one call; non-empty file truncated to empty; ordinary change |
+| MSG | default text; own text; nil |
+| STATE | change waiting with no buffer; review shown |
+| ORDER | Claude first then Copilot; Copilot first then Claude |
+| STYLE | `batch`; `each` |
+
+Boundaries: unknown file (0 hunks, no title), an empty file that is not
+empty before (reviewed, not a notice), a file that is as it began (no
+notice).  Combinations: STATE x ORDER in full (4 cells, the two cells
+with Claude first existed); EMP x MSG as pairs (each EMP class once with
+the default text; the two empty-file classes with both other texts);
+STYLE `each` once (the second agent is refused while the first's review
+is open).
+
+| ID | Checks | SPEC | Test |
+| --- | --- | --- | --- |
+| RL15 | open-review of a shown review returns its buffer | 5.5 | existing `open-review-returns-the-shown-review` |
+| RL16 | open-review of a waiting file starts the review, no window, no `present`, same buffer when asked again, counts and title | 5.5 | existing `open-review-starts-a-waiting-review-quietly` |
+| RL17 | the same says nothing (no hint, no waiting message) | W2 | `rlp-test-open-review-says-nothing` |
+| RL18 | unknown file: nil, no buffer made | 5.5 | existing `open-review-of-an-unknown-file` |
+| RL19 | waiting but unsaved text in its buffer: nil, the change still waits | 5.5, 4.2 | `rlp-test-open-review-cannot-show-while-the-buffer-is-unsaved` |
+| RL20 | waiting-title of two agents' files, nil for unknown | 5.5 | existing `waiting-title-and-hunks` |
+| RL21 | waiting-hunks counts hunks, not units; 0 for an unknown file | 5.5 | existing `waiting-hunks-count-hunks-not-units`, `waiting-hunks-of-an-unknown-file` |
+| RL22 | empty file made / deleted: notice with default text, no batch | 5.4 | existing `empty-file-notices` |
+| RL23 | own text, nil (per kind and both) | 5.4 | existing `empty-file-notices-can-be-changed-or-left-out` |
+| RL24 | ordinary change: no notice, a review | 5.4 | existing `no-empty-file-notice-for-an-ordinary-change` |
+| RL25 | non-empty file truncated to empty is reviewed, no notice | 5.4 | `rlp-test-truncating-a-file-to-empty-is-reviewed` |
+| RL26 | file made and removed within one call: no notice, no batch | 5.4 | `rlp-test-file-made-and-removed-again-says-nothing` |
+| RL27 | two agents, Claude first: waiting and shown; title, note | 5.4 | existing `second-agent-does-not-take-over-a-review`, `second-agent-during-a-shown-review` |
+| RL28 | two agents, Copilot first: waiting and shown; title, note only to Copilot | 5.4 | `rlp-test-second-agent-after-copilot` |
+| RL29 | `each`: the second agent's edit of a file under the first's review is refused with the reviewing reason, review untouched | 5.4, E1 | `rlp-test-each-style-second-agent-is-refused` |
+
+### 11.3 `ai-chat-review-list.el` (SPEC 5.5)
+
+| Axis | Classes |
+| --- | --- |
+| KIND | edited; new (agent made it); deleted (agent removed it) |
+| REV | under review, some decided; under review, nothing decided; only waiting (no buffer); waiting that cannot be shown |
+| CMD | RET; c; a; k; C; A; K; g; no file on the line |
+| ASK | none (line commands); declined; accepted |
+| END | can end; agent's call in flight; file changed on disk |
+| LIST | no buffer; buffer, up to date; buffer, stale; no file waits |
+
+Boundaries: one file only ("all 1 files"), zero files, a file under
+review with every hunk decided, first undecided unit not the first unit.
+Combinations: KIND x REV for the ways to end (keep/take; finish for
+new), as pairs; END x (line, all) in full; ASK x CMD (C, A, K x declined,
+accepted); LIST states by `g` and by ending; RET x REV.
+
+| ID | Checks | SPEC | Test |
+| --- | --- | --- | --- |
+| RL30 | files: sorted union of reviews and waiting, once each | 5.5 | existing `list-files-are-the-sorted-union` |
+| RL31 | a review of another source is listed | 5.5 | existing `list-files-include-a-review-without-a-batch` |
+| RL32 | no files: nil | 5.5 | existing `list-files-are-the-sorted-union` (second part) |
+| RL33 | buffer: mode, columns, rows for an edited file under review (partial) and one waiting | 5.5 | existing `list-buffer` |
+| RL34 | rows for a new and a deleted file, under review and waiting: agent, 1/1, file | 5.5, 5.4 | `rlp-test-list-rows-of-new-and-deleted-files` |
+| RL35 | opening twice does not duplicate rows | 5.5 | existing `list-twice-does-not-duplicate` |
+| RL36 | no file waits: no rows, message | 5.5 | existing `list-with-nothing-waiting` |
+| RL37 | keys RET c a k C A K g | 5.5 | existing `list-keys` |
+| RL38 | `g` brings a stale list up to date (a file ended outside it, another began waiting) | 5.5 | `rlp-test-g-brings-the-list-up-to-date` |
+| RL39 | a line command refreshes the list | 5.5 | existing `list-refreshes-after-ending-one` |
+| RL40 | RET on a waiting file: review starts, shown, at the first change | 5.5 | existing `visit-opens-the-review-at-the-first-change` |
+| RL41 | RET on a review with the first hunk decided: point at the first undecided unit; with all decided: no error | 5.5, U15 | `rlp-test-visit-goes-to-the-first-undecided-unit` |
+| RL42 | RET on a file that cannot be shown: user error with the file name, change still waits | 5.5 | `rlp-test-visit-a-file-that-cannot-be-shown` |
+| RL43 | line commands on a line with no file: user error | 5.5 | existing `list-commands-need-a-file-on-the-line` |
+| RL44 | end a file under review with decisions: finish / take / keep | 5.5 | existing `end-a-file-under-review` |
+| RL45 | end a file that only waits: every hunk undecided again | 5.5 | existing `end-a-file-that-only-waits` |
+| RL46 | end a new file, under review and waiting | 5.4 | existing `end-a-new-file` |
+| RL47 | end a deleted file, under review and waiting | 5.4 | existing `end-a-deleted-file` |
+| RL48 | end a file with nothing to show: user error | 5.5 | existing `end-with-nothing-to-show-is-a-user-error` |
+| RL49 | c / a / k call `ai-chat-review-list-end` with finish / take / keep | 5.5 | existing `line-commands-use-the-right-way` |
+| RL50 | line command, agent's call in flight: user error with the busy reason, review and list unchanged, ends when the call is over | 5.5, U19 | `rlp-test-line-command-on-a-file-being-written` |
+| RL51 | line command, file changed on disk: user error with the changed reason, the change shown, ends at the next try | 5.5, E7 | `rlp-test-line-command-on-a-file-changed-on-disk` |
+| RL52 | C / A / K accepted: every file ends as the way says; message "N of N" | 5.5 | existing `end-all-ways` |
+| RL53 | decided hunks count for finish | 5.5 | existing `end-all-decided-hunks-count-for-finish` |
+| RL54 | declined: nothing changes, no done message | 5.5 | existing `end-all-declined-changes-nothing` |
+| RL55 | the question names the way and the count | 5.5 | existing `end-all-names-the-way-and-count-in-the-question` |
+| RL56 | in flight (reviewing, waiting): stays, reason in the message, the others end | 5.5 | existing `end-all-leaves-the-file-the-agent-is-writing` |
+| RL57 | changed on disk: stays with the reason, the others end | 5.5, E7 | `rlp-test-end-all-leaves-a-file-changed-on-disk` |
+| RL58 | no file: user error, no question | 5.5 | existing `end-all-with-nothing-waiting` |
+| RL59 | C / A / K use finish / take / keep | 5.5 | existing `all-commands-use-the-right-way` |
+| RL60 | edited, new and deleted together: take-all and keep-all, and one file only ("all 1 files") | 5.4, 5.5 | `rlp-test-end-all-of-every-kind-of-file`, `rlp-test-end-all-of-one-file` |
+
+### 11.4 `ai-chat.el` (SPEC 5.5)
+
+| Axis | Classes |
+| --- | --- |
+| PRE | no prefix; prefix (C-u) |
+| OUT | output empty; blank; failing command with output; failing without output; fewer lines than max; exactly max; max + 1; many more; a line of ``` in the diff |
+| PRJ | git repository with changes; with no changes; git repository with no commit; not a git repository |
+| WIN | chat in the selected window; visible, not selected; hidden (other buffer selected) |
+| TURN | message set; nil; chat killed |
+| DIR | local; remote |
+
+Boundaries: max-1 is covered by "fewer", exactly max and max + 1 are the
+limit; the line count is of non-trailing-blank lines.  Combinations:
+OUT with a stubbed command (fast), PRJ with the real git (skipped
+without git); WIN x TURN as pairs (WIN three classes with the message
+set; the other TURN classes once, hidden); DIR both, by stub and by real
+syntax, at `ai-chat--warn-if-remote` and at `ai-chat--start`.
+
+| ID | Checks | SPEC | Test |
+| --- | --- | --- | --- |
+| RL61 | `ai-chat-review-changes` without prefix: waiting, next change; with prefix: the list; `interactive "P"` | 5.5 | existing `review-changes-with-a-prefix-shows-the-list` |
+| RL62 | command map: `d` / `C-d`, `l` / `C-l` | 5.5 | existing `command-map-has-changes-and-list` |
+| RL63 | send-changes quotes the diff in a `diff` block, runs in the root, nothing sent | 5.5 | existing `send-changes-quotes-the-diff`, `-uses-the-configured-command` |
+| RL64 | empty and blank output: user error, nothing sent | 5.5 | existing `send-changes-with-nothing-to-quote` |
+| RL65 | failing command: user error with the output; exit 1 with diff text is a failure | 5.5 | existing `send-changes-when-the-command-fails`, `-failing-with-no-output-is-a-failure` |
+| RL66 | failing without any output: user error, command named | 5.5 | `rlp-test-send-changes-failing-without-output` |
+| RL67 | exactly max lines: nothing omitted | 5.5 | existing `send-changes-at-the-limit-omits-nothing` |
+| RL68 | max + 1 lines: the first max, "[1 lines after]" | 5.5 | `rlp-test-send-changes-one-over-the-limit` |
+| RL69 | many more than max; the omitted format is used | 5.5 | existing `send-changes-keeps-the-first-lines`, `-omitted-format-is-used` |
+| RL70 | a diff with lines of ``` : one block, the fence longer than any run inside | 5.5 | `rlp-test-send-changes-diff-with-fences` |
+| RL71 | real git: changes quoted; nothing after a commit | 5.5 | existing `send-changes-in-a-git-repository` |
+| RL72 | not a git repository, and a repository with no commit: user error, nothing sent | 5.5 | `rlp-test-send-changes-outside-git-and-before-the-first-commit` |
+| RL73 | turn done, chat hidden: told with agent and project | 5.5 | existing `turn-done-is-told-when-out-of-sight` |
+| RL74 | chat in the selected window: nothing | 5.5 | existing `turn-done-is-not-told-when-in-sight` |
+| RL75 | chat visible, not selected: told | 5.5 | existing `turn-done-in-a-window-that-is-not-selected-is-told` |
+| RL76 | message nil: nothing; chat killed: nothing, no error | 5.5 | existing `turn-done-can-be-turned-off-and-ignores-dead-chats` |
+| RL77 | project name when the directory has a trailing slash or none | 5.5 | `rlp-test-project-name-of-a-chat` |
+| RL78 | remote directory warns (stub and real syntax), local does not | 5.5 | existing `remote-directory-is-warned-about`, `remote-warning-by-real-syntax` |
+| RL79 | `ai-chat--start` subscribes to `turn-complete` for the chat and the handler tells | 5.5 | existing `start-subscribes-to-the-end-of-turns` |
+| RL80 | `ai-chat--start` warns before starting a remote chat, not a local one | 5.5 | existing `start-warns-before-starting-in-a-remote-directory`; `start-subscribes-to-the-end-of-turns` checks that a local start does not warn |
+
+Status of part 10: 80 plan items (RL1-RL80), 24 of them by new tests of
+`ai-chat-review-list-plan-test.el`, the rest by the 63 tests of
+`ai-chat-review-list-test.el`.  Every class of every axis above has at
+least one item.  No item is left untested; the real-git items (RL71,
+RL72) skip without `git`.  Not covered by design: the display of the
+list in a real window (`pop-to-buffer` is only selecting in `--batch`),
+and a second frame.  No package bug was found by these tests.

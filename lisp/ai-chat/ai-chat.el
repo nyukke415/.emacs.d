@@ -37,6 +37,9 @@
 ;;   buffer (see ai-chat-diff.el).  Accept or keep it line by line or
 ;;   hunk by hunk; the agent then writes exactly what you accepted (see
 ;;   ai-chat-hook.el).
+;; - `ai-chat-review-list' lists the files whose changes wait for
+;;   review, and ends their reviews one by one or all at once (see
+;;   ai-chat-review-list.el).
 ;;
 ;; Requirements: agent-shell; for Claude, claude-agent-acp and Claude
 ;; Code; for Copilot, Copilot CLI.  Both agents are defined in
@@ -59,6 +62,7 @@
 (require 'ai-chat-diff)
 (require 'ai-chat-hook-adapters)
 (require 'ai-chat-hook)
+(require 'ai-chat-review-list)
 
 (declare-function agent-shell-anthropic-make-claude-code-config "agent-shell-anthropic")
 (declare-function agent-shell-github-make-copilot-config "agent-shell-github")
@@ -178,7 +182,60 @@ in a Markdown code block."
   :type 'string
   :group 'ai-chat)
 
+;;;; Options: quoting changes not committed
+
+(defcustom ai-chat-changes-command '("git" "--no-pager" "diff" "HEAD")
+  "Command whose output `ai-chat-send-changes' quotes, as a list of words.
+It runs in the root of the project and should print the changes not
+committed yet as a diff."
+  :type '(repeat string)
+  :group 'ai-chat)
+
+(defcustom ai-chat-changes-max-lines 500
+  "Most lines of changes `ai-chat-send-changes' quotes.
+The first lines are quoted when there are more."
+  :type 'natnum
+  :group 'ai-chat)
+
+(defcustom ai-chat-changes-format "Changes not committed in %s:\n%s\n"
+  "How `ai-chat-send-changes' quotes the changes.
+The %s stand for the project and the changes, which are in a Markdown
+code block."
+  :type 'string
+  :group 'ai-chat)
+
+(defcustom ai-chat-changes-omitted-format "\n[%d lines after]"
+  "What stands after the quoted changes for the lines left out of them.
+%d stands for their number."
+  :type 'string
+  :group 'ai-chat)
+
 ;;;; Messages
+
+(defcustom ai-chat-turn-done-message "ai-chat: %s has answered in %s"
+  "What the user is told when an agent ends its turn out of sight, or nil.
+It is told when the chat is not in the selected window.  The %s stand
+for the agent and the project."
+  :type '(choice string (const :tag "Nothing" nil))
+  :group 'ai-chat)
+
+(defcustom ai-chat-remote-warning
+  "%s is remote: ai-chat cannot review the agent's edits there, so they go straight into the files"
+  "Warning when a chat starts in a remote directory, which edit review misses.
+%s stands for the directory."
+  :type 'string
+  :group 'ai-chat)
+
+(defcustom ai-chat-no-changes-message "No changes to quote"
+  "What the user is told when the project has no changes not committed."
+  :type 'string
+  :group 'ai-chat)
+
+(defcustom ai-chat-changes-failed-message "%s failed: %s"
+  "What the user is told when `ai-chat-changes-command' fails.
+The %s stand for the command and its output."
+  :type 'string
+  :group 'ai-chat)
 
 ;; Prompts and messages the user reads.  Where a %s or %d appears, the
 ;; docstring says what stands for it.
@@ -480,6 +537,29 @@ Only those of the project at ROOT and of BACKEND, when given."
   (unless (member ai-chat--review-count-construct global-mode-string)
     (setq global-mode-string (append global-mode-string (list ai-chat--review-count-construct)))))
 
+(defun ai-chat--project-name (buffer)
+  "Name of the project of the chat BUFFER."
+  (file-name-nondirectory (directory-file-name (buffer-local-value 'default-directory buffer))))
+
+(defun ai-chat--tell-turn-done (buffer)
+  "Tell the user that the agent of the chat BUFFER answered, if out of sight.
+See `ai-chat-turn-done-message'."
+  (when (and ai-chat-turn-done-message (buffer-live-p buffer)
+             (not (eq (window-buffer (selected-window)) buffer)))
+    (message ai-chat-turn-done-message
+             (ai-chat--label (buffer-local-value 'ai-chat-backend buffer))
+             (ai-chat--project-name buffer))))
+
+(defun ai-chat--watch-turns (buffer)
+  "Tell the user whenever the agent of the chat BUFFER ends a turn out of sight."
+  (agent-shell-subscribe-to :shell-buffer buffer :event 'turn-complete
+                            :on-event (lambda (_event) (ai-chat--tell-turn-done buffer))))
+
+(defun ai-chat--warn-if-remote (directory)
+  "Warn that edits are not reviewed when DIRECTORY is remote."
+  (when (file-remote-p directory)
+    (display-warning 'ai-chat (format ai-chat-remote-warning directory))))
+
 (defun ai-chat--start (backend &optional strategy)
   "Start a chat with BACKEND in the current project and return its buffer.
 STRATEGY says what to do about earlier conversations, as
@@ -487,8 +567,10 @@ STRATEGY says what to do about earlier conversations, as
   (let* ((default-directory (ai-chat--project-root))
          (agent-shell-display-action ai-chat-display-action)
          (agent-shell-session-strategy (or strategy ai-chat-session-strategy))
-         (buffer (agent-shell-start :config (ai-chat--config backend))))
+         (buffer (progn (ai-chat--warn-if-remote default-directory)
+                        (agent-shell-start :config (ai-chat--config backend)))))
     (ai-chat--setup buffer backend)
+    (ai-chat--watch-turns buffer)
     buffer))
 
 (defun ai-chat--read-backend (prompt)
@@ -847,6 +929,44 @@ See `ai-chat-compilation-omitted-format'."
       (setq fence (concat fence "`")))
     (format "%s%s\n%s\n%s" fence (or language "") text fence)))
 
+(defun ai-chat--first-lines (text count)
+  "The first COUNT lines of TEXT, saying how many were left out after them.
+See `ai-chat-changes-omitted-format'."
+  (let ((lines (split-string (string-trim-right text) "\n")))
+    (if (<= (length lines) count)
+        (string-join lines "\n")
+      (concat (string-join (seq-take lines count) "\n")
+              (format ai-chat-changes-omitted-format (- (length lines) count))))))
+
+(defun ai-chat--changes ()
+  "The output of `ai-chat-changes-command' in the project root.
+Signal a user error when it fails or prints nothing."
+  (let ((default-directory (ai-chat--project-root)))
+    (with-temp-buffer
+      (let ((status (apply #'process-file (car ai-chat-changes-command) nil t nil
+                           (cdr ai-chat-changes-command)))
+            (output (buffer-string)))
+        (cond ((not (eql status 0))
+               (user-error ai-chat-changes-failed-message
+                           (string-join ai-chat-changes-command " ") (string-trim output)))
+              ((string-blank-p output)
+               (user-error "%s" ai-chat-no-changes-message))
+              (t output))))))
+
+;;;###autoload
+(defun ai-chat-send-changes ()
+  "Quote in the chat what the project has not committed yet.
+They are the output of `ai-chat-changes-command' (by default the git
+diff from the last commit), at most `ai-chat-changes-max-lines' lines,
+the first ones.  Nothing is sent: ask for a review or a commit message
+after them."
+  (interactive)
+  (ai-chat--send (format ai-chat-changes-format
+                         (file-name-nondirectory (directory-file-name (ai-chat--project-root)))
+                         (ai-chat--fenced (ai-chat--first-lines (ai-chat--changes) ai-chat-changes-max-lines)
+                                          "diff"))
+                 nil t))
+
 ;;;###autoload
 (defun ai-chat-send-compilation (buffer)
   "Quote the output in the compilation BUFFER in the chat, ready for a question.
@@ -905,14 +1025,18 @@ See `ai-chat-hook-review-style'.  Interactively, choose batch or each."
   (message ai-chat-review-style-message (car (rassq style ai-chat--review-style-choices))))
 
 ;;;###autoload
-(defun ai-chat-review-changes ()
+(defun ai-chat-review-changes (&optional list)
   "Show the next change of an agent that waits for your review.
 That is the next undecided hunk after point, else the first in the
 next file under review, else the first here.  Changes left for later
-\(by killing or reverting their buffer) come up again too."
-  (interactive)
-  (ai-chat-hook-show-waiting)
-  (ai-chat-diff-goto-next-change))
+\(by killing or reverting their buffer) come up again too.  With LIST
+\(\[universal-argument]), list the files to review instead, as
+`ai-chat-review-list' does."
+  (interactive "P")
+  (if list
+      (ai-chat-review-list)
+    (ai-chat-hook-show-waiting)
+    (ai-chat-diff-goto-next-change)))
 
 ;;;###autoload
 (defun ai-chat-shell-writes (policy)
@@ -942,7 +1066,8 @@ ask and let through."
                      ("q" . ai-chat-quit) ("w" . ai-chat-shell-writes)
                      ("v" . ai-chat-review-changes) ("n" . ai-chat-new-conversation)
                      ("p" . ai-chat-resume) ("f" . ai-chat-add-files)
-                     ("o" . ai-chat-send-compilation)))
+                     ("o" . ai-chat-send-compilation) ("d" . ai-chat-send-changes)
+                     ("l" . ai-chat-review-list)))
       (define-key map key command)
       (define-key map (kbd (concat "C-" key)) command))
     map)

@@ -713,7 +713,7 @@ unsaved changes and no review in progress."
                        (ai-chat-diff-review-p buffer)))))))
 
 (cl-defun ai-chat-diff-review (file proposed &key title original (restore 'original)
-                                    on-accept on-reject on-abandon on-revert can-end select)
+                                    on-accept on-reject on-abandon on-revert can-end select hidden)
   "Show the change of FILE to PROPOSED in FILE's buffer for review.
 TITLE names the change in messages, such as \"Claude's change\".
 The change is from ORIGINAL when given, else from the text of the
@@ -731,7 +731,8 @@ is reverted, ON-REVERT is called afterwards, or the review starts again
 from the text read.  CAN-END, when given, is called before the review
 ends and returns nil, or a message saying why it cannot end now.
 The buffer is shown as `ai-chat-diff-display' says; its window is
-selected when SELECT.  Return the buffer, or nil when FILE cannot be
+selected when SELECT.  When HIDDEN, it is not shown and nothing is
+said.  Return the buffer, or nil when FILE cannot be
 reviewed now (see `ai-chat-diff-reviewable-p')."
   (when (ai-chat-diff-reviewable-p file original)
     ;; A buffer visiting FILE already is used as it is: visiting the
@@ -749,9 +750,10 @@ reviewed now (see `ai-chat-diff-reviewable-p')."
         (unless (get-buffer-window buffer t)
           (goto-char (point-min))
           (ai-chat-diff--goto-change 1)))
-      (ai-chat-diff-display buffer select)
-      (ai-chat-diff--message ai-chat-diff-review-hint
-                             (plist-get (buffer-local-value 'ai-chat-diff--state buffer) :title))
+      (unless hidden
+        (ai-chat-diff-display buffer select)
+        (ai-chat-diff--message ai-chat-diff-review-hint
+                               (plist-get (buffer-local-value 'ai-chat-diff--state buffer) :title)))
       buffer)))
 
 (defun ai-chat-diff--new-state (review)
@@ -878,19 +880,32 @@ Return the review."
       (when-let* ((on-accept (plist-get review :on-accept)))
         (funcall on-accept final)))))
 
+(defun ai-chat-diff-end (how &optional buffer)
+  "End the review in BUFFER (default: this one) in the way HOW.
+HOW is `finish' (the decisions made so far; undecided changes are left
+out), `take' (undecided changes are taken too) or `keep' (the whole
+change is rejected).  A result equal to the original is the same as
+rejecting everything.  Signal a user error when the review cannot end
+now."
+  (with-current-buffer (or buffer (current-buffer))
+    (ai-chat-diff--check-end)
+    (ai-chat-diff--end-with
+     (pcase-exhaustive how
+       ('finish (ai-chat-diff--final-text))
+       ('take (ai-chat-diff--final-text 'take))
+       ('keep (plist-get (ai-chat-diff--require-state) :original))))))
+
 (defun ai-chat-diff-finish ()
   "Finish the review with the decisions made so far.
 Undecided changes are left out.  A result equal to the original is the
 same as rejecting everything."
   (interactive)
-  (ai-chat-diff--check-end)
-  (ai-chat-diff--end-with (ai-chat-diff--final-text)))
+  (ai-chat-diff-end 'finish))
 
 (defun ai-chat-diff-quit ()
   "Reject the whole change."
   (interactive)
-  (ai-chat-diff--check-end)
-  (ai-chat-diff--end-with (plist-get (ai-chat-diff--require-state) :original)))
+  (ai-chat-diff-end 'keep))
 
 (defun ai-chat-diff--refuse-save ()
   "Save nothing while the review is not finished, and say so.
@@ -1044,6 +1059,30 @@ Point goes to its first undecided unit.  Return non-nil when there is one."
   (with-current-buffer (or buffer (current-buffer))
     (and ai-chat-diff--state (ai-chat-diff--units t) t)))
 
+(defun ai-chat-diff-title (&optional buffer)
+  "Title of the review in BUFFER (default: this one), or nil."
+  (plist-get (buffer-local-value 'ai-chat-diff--state (or buffer (current-buffer))) :title))
+
+(defun ai-chat-diff--count-hunks (units)
+  "How many hunks UNITS belong to."
+  (length (seq-uniq (mapcar (lambda (overlay) (overlay-get overlay 'ai-chat-diff-hunk)) units))))
+
+(defun ai-chat-diff-hunk-counts (&optional buffer)
+  "Return (UNDECIDED . ALL), how many hunks the review in BUFFER has.
+BUFFER is the current buffer by default.  A hunk is undecided while
+one of its units is."
+  (with-current-buffer (or buffer (current-buffer))
+    (ai-chat-diff--require-state)
+    (cons (ai-chat-diff--count-hunks (ai-chat-diff--units t))
+          (ai-chat-diff--count-hunks (ai-chat-diff--units)))))
+
+(defun ai-chat-diff-goto-first-change (&optional buffer)
+  "Move point in BUFFER (default: this one) to its first undecided unit.
+Return non-nil when there is one."
+  (with-current-buffer (or buffer (current-buffer))
+    (goto-char (point-min))
+    (ai-chat-diff--goto-change 1)))
+
 (defun ai-chat-diff-review-buffers ()
   "Buffers with a review going on, those with undecided units first."
   (let ((buffers (seq-filter #'ai-chat-diff-review-p (buffer-list))))
@@ -1055,9 +1094,7 @@ Point goes to its first undecided unit.  Return non-nil when there is one."
 Buffers with undecided units come first; one without is shown to be
 finished.  Return the buffer, or nil when there is none."
   (when-let* ((buffer (car (remq (current-buffer) (ai-chat-diff-review-buffers)))))
-    (with-current-buffer buffer
-      (goto-char (point-min))
-      (ai-chat-diff--goto-change 1))
+    (ai-chat-diff-goto-first-change buffer)
     (when-let* ((window (ai-chat-diff-display buffer t t)))
       (set-window-point window (with-current-buffer buffer (point))))
     ;; A review with nothing left to decide waits only to be finished.
@@ -1079,8 +1116,7 @@ shown, this one first."
          (ai-chat-diff-show-next-review))
         ;; No other file waits: back to the first undecided change here.
         ((ai-chat-diff-undecided-p)
-         (goto-char (point-min))
-         (ai-chat-diff--goto-change 1))
+         (ai-chat-diff-goto-first-change))
         ((ai-chat-diff-review-p)
          (ai-chat-diff--message ai-chat-diff-all-decided-here-message))
         ((ai-chat-diff-show-next-review))

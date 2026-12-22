@@ -229,14 +229,19 @@ text; typed text survives unless A' changes the same lines.
   keeping it writes the file back.  A Move is a deletion of the old
   name and a new file under the new name, reviewed apart.
 - An empty file made or deleted has no line to show, so it is not
-  reviewed: it stays as the agent left it.
+  reviewed: it stays as the agent left it, and the echo area says so
+  (`ai-chat-hook-empty-file-messages`).
+- **Two agents, one file**: a change of an agent to a file that waits
+  for review already joins that review, which keeps the title and the
+  agent of the one that began it; the note about what was left out goes
+  to that agent only.
 - In the `each` style a new file and a call with several files are not
   reviewed: the agent asks as usual.
 
 ### 5.5 Conversations and context (ai-chat.el)
 
 Keys are those of the author's config; the package's `ai-chat-command-map`
-has `n`, `p`, `f`, `o` and `v` for them (`c` is `ai-chat`).
+has `n`, `p`, `f`, `o`, `d`, `v` and `l` for them (`c` is `ai-chat`).
 
 | Command | Key | Expected |
 | --- | --- | --- |
@@ -244,7 +249,13 @@ has `n`, `p`, `f`, `o` and `v` for them (`c` is `ai-chat`).
 | `ai-chat-resume` | C-z C-p | the same, then the agent's own list of earlier conversations of the project to continue (agent-shell's `prompt` strategy) |
 | `ai-chat-add-files` | C-z C-f | puts an @ mention of each file into the chat input, not sent: in Dired the files in the region, else the marked ones (the one at point when none is marked); elsewhere files read with completion (the current file offered first); agent-shell sends their contents with the message; nothing else is attached to that message |
 | `ai-chat-send-compilation` | C-z C-c | quotes this compilation-mode buffer (also grep and the like), else the last used, in the chat input with its command, at most `ai-chat-compilation-max-lines` last lines and, when lines are left out, a first line "[N lines before]"; nothing else is attached |
-| `ai-chat-review-changes` | C-z C-v | U15 |
+| `ai-chat-send-changes` | C-z C-d | quotes the output of `ai-chat-changes-command` (`git diff HEAD`) run in the project root, in a `diff` code block in the chat input, at most `ai-chat-changes-max-lines` first lines and, when lines are left out, a last line "[N lines after]"; nothing else is attached; no output is a user error, and so is a failing command (with its output) |
+| `ai-chat-review-changes` | C-z C-v | U15; with C-u, `ai-chat-review-list` |
+| `ai-chat-review-list` | C-u C-z C-v | a buffer with a line per file under review or waiting: agent, undecided/all hunks, file. RET shows the review at its first undecided unit (a waiting file's review starts, not displayed elsewhere); c, a, k end the file's review (`ai-chat-diff-end` `finish`, `take`, `keep`); C, A, K end every one after yes-or-no-p, leaving those that cannot end now with the reason in the message; the list is brought up to date after each |
+
+A turn of an agent that ends while its chat is not in the selected
+window is told in the echo area (`ai-chat-turn-done-message`). A chat
+started in a remote directory warns that edits there are not reviewed.
 
 ### 5.6 After a review
 

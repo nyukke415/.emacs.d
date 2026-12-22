@@ -78,6 +78,8 @@ Messages part of each customization group.  Set
 | `C-c a C-p` | `ai-chat-resume` | Continue an earlier conversation, chosen from the agent's list (also after restarting Emacs) |
 | `C-c a C-f` | `ai-chat-add-files` | Attach files (marked in Dired, or several read with completion) to the message |
 | `C-c a C-o` | `ai-chat-send-compilation` | Quote the output of a compilation, grep or test buffer in the chat |
+| `C-c a C-d` | `ai-chat-send-changes` | Quote the changes not committed yet (`git diff HEAD`, `ai-chat-changes-command`) in the chat |
+| `C-c a C-l`, `C-u C-c a C-v` | `ai-chat-review-list` | List the files whose changes wait for review |
 | `C-c a C-w` | `ai-chat-shell-writes` | Choose what happens to shell commands that write files |
 | (none) | `ai-chat-review-style` | Review edits all at once as the agent goes on (`batch`), or each before it is made (`each`) |
 
@@ -86,7 +88,17 @@ While you are in the chat, a change to a file that is not shown comes
 up in the window you last worked in, never in the chat's. While you
 work elsewhere, nothing on screen changes: the mode line counts the
 changes waiting (`[review: 2]`) and `ai-chat-review-changes` takes you
-to them.
+to them. When an agent answers while its chat is out of sight, the echo
+area says so (`ai-chat-turn-done-message`).
+
+`ai-chat-review-list` lists the files with a change waiting for review:
+the agent, the hunks still undecided out of all, and the file. `RET`
+visits the review; `c`, `a` and `k` end it (finish as decided, take
+every change, reject every change), and `C`, `A` and `K` do the same
+for every file in the list, after asking. A review that cannot end yet
+(the agent is still writing the file, say) stays, and the message says
+why. `ai-chat-review-list-finish-all`, `-take-all` and `-keep-all` do
+the same from anywhere.
 
 While a change is under review (`ai-chat-diff-mode`), the buffer stays
 editable and every key has a control modifier, so they work while an
@@ -104,7 +116,15 @@ input method is on:
 One request may change several files: each comes up for review in its
 own buffer, and `C-c C-n` goes on to the next file after the last
 hunk. A new file shows every line green; a deleted file shows every
-line red in an empty buffer, and keeping it writes the file back.
+line red in an empty buffer, and keeping it writes the file back. An
+empty file made or deleted has no line to show: it is not reviewed, and
+the echo area says so (`ai-chat-hook-empty-file-messages`). When two
+agents change one file, their changes make one review, which belongs to
+the agent that began it: that agent hears what you left out.
+
+Edits in a remote directory (Tramp) are not reviewed: the agent's hook
+cannot reach this Emacs from there, so a chat started in one warns that
+its edits go straight into the files.
 
 Undo takes back decisions as well as typing. Typing in a green line
 takes that change as you typed it. You can save during a review; the
@@ -152,8 +172,9 @@ The hooks do nothing unless ai-chat started the agent:
 - Claude Code gets them through the settings of the ai-chat session only.
 - Copilot CLI reads hooks from files only, so ai-chat writes
   `~/.copilot/hooks/ai-chat.json` (under `$COPILOT_HOME` when that is
-  set). The hook script exits at once when `AI_CHAT_SOCKET` is not set,
-  which is the case for Copilot sessions ai-chat did not start.
+  set). The hook script exits at once when neither `AI_CHAT_SOCKET` nor
+  `AI_CHAT_SERVER_FILE` is set, which is the case for Copilot sessions
+  ai-chat did not start.
 
 An edit of a file whose buffer has unsaved changes is refused, and the
 agent is told why. In the `each` style, edits the review cannot show in
@@ -166,6 +187,7 @@ go through the agent's usual permission prompt.
 | --- | --- |
 | `ai-chat.el` | The chat, the commands and the key map; the agent-shell backends |
 | `ai-chat-diff.el` | The review in the file's own buffer: units, decisions, faces, keys |
+| `ai-chat-review-list.el` | The list of the files waiting for review; ending reviews one by one or all at once |
 | `ai-chat-diff-text.el` | The pure text layer under it: compare, merge, cut a change into units |
 | `ai-chat-hook.el` | What happens to each tool call: `batch` and `each` reviews, notes for the agent |
 | `ai-chat-hook-adapters.el` | How Claude Code's and Copilot CLI's hooks are read and answered; the hook settings |

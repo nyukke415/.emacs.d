@@ -156,6 +156,16 @@ reviewed; start the chat again (\\[ai-chat-new-conversation])"
   :type 'string
   :group 'ai-chat-hook)
 
+(defcustom ai-chat-hook-empty-file-messages
+  '((created . "ai-chat: %s made the empty file %s (nothing to review)")
+    (deleted . "ai-chat: %s deleted the empty file %s (nothing to review)"))
+  "What the user is told when an agent makes or deletes an empty file.
+Such a change has no lines to review.  Each is a format with %s for the
+agent and for the file; nil for no message."
+  :type '(alist :key-type (choice (const created) (const deleted))
+                :value-type (choice string (const :tag "No message" nil)))
+  :group 'ai-chat-hook)
+
 (defcustom ai-chat-hook-waiting-message
   "ai-chat: the change to %s waits for review: \\[ai-chat-review-changes]"
   "What the user is told when a change comes up for review without being shown.
@@ -426,8 +436,10 @@ starts from its baseline."
     (puthash file (list :agent-text (ai-chat-hook-file-text file) :baseline baseline
                         :created (if entry (plist-get entry :created)
                                    (not (plist-get flight :existed)))
-                        :title (ai-chat-hook--title adapter)
-                        :agent (plist-get adapter :name))
+                        ;; Changes of several agents to one file make one
+                        ;; review, which belongs to the agent that began it.
+                        :title (if entry (plist-get entry :title) (ai-chat-hook--title adapter))
+                        :agent (if entry (plist-get entry :agent) (plist-get adapter :name)))
              ai-chat-hook--batches)
     (ai-chat-hook--show-batch file)))
 
@@ -449,17 +461,28 @@ That includes FILE being deleted; saving the buffer is not a change."
   (when-let* ((buffer (ai-chat-hook--review-buffer file)))
     (not (verify-visited-file-modtime buffer))))
 
-(defun ai-chat-hook--show-batch (file)
+(defun ai-chat-hook--tell-empty-file (file entry)
+  "Tell the user that the agent of ENTRY made or deleted FILE, being empty.
+Nothing is said when FILE is there as before."
+  (when-let* ((kind (cond ((and (plist-get entry :created) (file-exists-p file)) 'created)
+                          ((and (not (plist-get entry :created)) (not (file-exists-p file))) 'deleted)))
+              (template (alist-get kind ai-chat-hook-empty-file-messages)))
+    (message template (plist-get entry :title) (file-name-nondirectory file))))
+
+(defun ai-chat-hook--show-batch (file &optional quiet)
   "Show the change of FILE kept in `ai-chat-hook--batches' for review.
 It is the change from its baseline to what FILE holds now (nothing,
 when the file is gone).  Return its buffer, or nil when it cannot be
-shown now (the user is editing the file, say); the change then waits."
+shown now (the user is editing the file, say); the change then waits.
+When QUIET, the review is not brought to the user's eyes."
   (let* ((entry (gethash file ai-chat-hook--batches))
          (now (ai-chat-hook-file-text file)))
     (cond
-     ;; Nothing to show: deleting an empty file is no change of its text.
+     ;; Nothing to show: making or deleting an empty file is no change
+     ;; of its text.
      ((string= now (plist-get entry :baseline))
       (remhash file ai-chat-hook--batches)
+      (ai-chat-hook--tell-empty-file file entry)
       nil)
      ((ai-chat-diff-review
        file now
@@ -472,11 +495,12 @@ shown now (the user is editing the file, say); the change then waits."
                      file (with-current-buffer (find-buffer-visiting file) (ai-chat-diff-buffer-text))))
        :on-abandon (lambda () (ai-chat-hook--tell-waiting file))
        :on-revert (lambda () (ai-chat-hook--show-batch file))
-       :can-end (lambda () (ai-chat-hook--settle-blocker file)))
+       :can-end (lambda () (ai-chat-hook--settle-blocker file))
+       :hidden quiet)
       (let ((buffer (find-buffer-visiting file)))
         ;; The review shows FILE as it is now, gone or not.
         (ai-chat-hook--know-disk buffer)
-        (ai-chat-hook--present file buffer)
+        (unless quiet (ai-chat-hook--present file buffer))
         buffer))
      (t (ai-chat-hook--tell-waiting file)
         nil))))
@@ -536,6 +560,28 @@ Return their texts, oldest first; they are not given again."
 (defun ai-chat-hook-pending-files ()
   "Files with an edit in the `batch' style that waits for a review."
   (hash-table-keys ai-chat-hook--batches))
+
+(defun ai-chat-hook-open-review (file)
+  "Return the buffer of the review of FILE, starting it if FILE only waits.
+A review started here is not displayed.  Return nil when FILE has no
+change in the `batch' style or it cannot be shown now."
+  (or (ai-chat-hook--review-buffer file)
+      (and (gethash file ai-chat-hook--batches)
+           (ai-chat-hook--show-batch file t))))
+
+(defun ai-chat-hook-waiting-title (file)
+  "Title of the agent whose change of FILE waits for review, or nil."
+  (plist-get (gethash file ai-chat-hook--batches) :title))
+
+(defun ai-chat-hook-waiting-hunks (file)
+  "How many hunks the change of FILE that waits for review has.
+0 when FILE has no such change."
+  (if-let* ((entry (gethash file ai-chat-hook--batches)))
+      (length (seq-uniq (mapcar (lambda (unit) (plist-get unit :hunk))
+                                (ai-chat-diff-units-of
+                                 (ai-chat-diff-lines (plist-get entry :baseline)
+                                                     (plist-get entry :agent-text))))))
+    0))
 
 (defun ai-chat-hook-show-waiting ()
   "Show the edits that wait for review with no buffer showing them.

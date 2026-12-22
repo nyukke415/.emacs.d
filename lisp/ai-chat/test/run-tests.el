@@ -19,6 +19,8 @@
 (require 'ai-chat-multi-agent-test)
 (require 'ai-chat-grid-test)
 (require 'ai-chat-hook-test)
+(require 'ai-chat-review-list-test)
+(require 'ai-chat-review-list-plan-test)
 (require 'ai-chat-test)
 (require 'ai-chat-situation-test)
 (require 'ai-chat-random-test)
