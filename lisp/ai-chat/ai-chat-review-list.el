@@ -69,25 +69,27 @@ A width of 0 lets the column take what is left."
   :group 'ai-chat-review-list)
 
 (defcustom ai-chat-review-list-ways
-  '((finish . "Finish")
-    (take . "Take every change of")
-    (keep . "Reject every change of"))
+  '((finish "Finish" "finished")
+    (take "Take every change in" "taken whole")
+    (keep "Reject every change in" "rejected whole"))
   "Names of the ways to end a review, as `ai-chat-diff-end' takes them.
-`finish' ends it as decided, leaving undecided changes out; `take'
-takes undecided changes too; `keep' rejects the whole change."
-  :type '(alist :key-type symbol :value-type string)
+Each is (WAY ASKED DONE): ASKED goes into the question before the
+reviews end, DONE into the message after.  `finish' ends a review as
+decided, leaving undecided changes out; `take' takes undecided changes
+too; `keep' rejects the whole change."
+  :type '(alist :key-type symbol :value-type (list string string))
   :group 'ai-chat-review-list)
 
 ;;;; Messages
 
-(defcustom ai-chat-review-list-all-question "%s all %d files under review? "
+(defcustom ai-chat-review-list-all-question "%s every file under review (%d)? "
   "Question before every review ends; %s is the way, %d how many files."
   :type 'string
   :group 'ai-chat-review-list)
 
-(defcustom ai-chat-review-list-done-message "%s: %d of %d files"
+(defcustom ai-chat-review-list-done-message "Reviews %s: %d of %d"
   "Message once every review was ended.
-%s is the way, the first %d how many files ended, the second how many
+%s is the way, the first %d how many reviews ended, the second how many
 there were."
   :type 'string
   :group 'ai-chat-review-list)
@@ -153,9 +155,9 @@ Signal a user error when it cannot be shown now."
 
 ;;;; Ending reviews
 
-(defun ai-chat-review-list--way (how)
-  "The name of HOW, a way to end a review."
-  (alist-get how ai-chat-review-list-ways))
+(defun ai-chat-review-list--way (how &optional done)
+  "The name of HOW, a way to end a review, as asked or, when DONE, as done."
+  (funcall (if done #'cadr #'car) (alist-get how ai-chat-review-list-ways)))
 
 (defun ai-chat-review-list-end (how file)
   "End the review of FILE in the way HOW, as `ai-chat-diff-end' takes it.
@@ -172,7 +174,7 @@ Signal a user error when it cannot end now."
   "Tell that COUNT reviews were ended in the way HOW, and why LEFT were not.
 LEFT is a list of (FILE . WHY)."
   (message "%s%s"
-           (format ai-chat-review-list-done-message (ai-chat-review-list--way how)
+           (format ai-chat-review-list-done-message (ai-chat-review-list--way how t)
                    (- count (length left)) count)
            (if left
                (format ai-chat-review-list-left-message

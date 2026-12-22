@@ -284,7 +284,7 @@ the message, and end the rest; asked again they end it."
     (ai-chat-rl-with-messages (ai-chat-review-list-take-all))
     (should (equal (ai-chat-test-disk other) "a\nB\nc\nd\n"))
     (should (equal (ai-chat-review-list-files) (list file)))
-    (let ((done (ai-chat-rl--message-matching "1 of 2 files" ai-chat-rl-messages)))
+    (let ((done (ai-chat-rl--message-matching "1 of 2" ai-chat-rl-messages)))
       (should done)
       (should (string-match-p (regexp-quote (format ai-chat-hook-changed-reason
                                                     (file-name-nondirectory file)))
@@ -309,7 +309,7 @@ file under review end together, by take and by keep."
             (ai-chat-rl-with-messages
               (if (eq how 'take) (ai-chat-review-list-take-all) (ai-chat-review-list-keep-all))))
           (should-not (ai-chat-review-list-files))
-          (should (ai-chat-rl--message-matching "3 of 3 files" ai-chat-rl-messages))
+          (should (ai-chat-rl--message-matching "3 of 3" ai-chat-rl-messages))
           (if (eq how 'take)
               (progn (should (equal (ai-chat-test-disk file) "A\nb\nc\nd\n"))
                      (should (equal (ai-chat-test-disk new) "one\n"))
@@ -325,8 +325,8 @@ file under review end together, by take and by keep."
       (ai-chat-test-write file "A\nb\n")
       (cl-letf (((symbol-function 'yes-or-no-p) (lambda (prompt) (push prompt asked) t)))
         (ai-chat-rl-with-messages (ai-chat-review-list-take-all)))
-      (should (equal asked '("Take every change of all 1 files under review? ")))
-      (should (ai-chat-rl--message-matching "1 of 1 files" ai-chat-rl-messages))
+      (should (equal asked '("Take every change in every file under review (1)? ")))
+      (should (ai-chat-rl--message-matching "Reviews taken whole: 1 of 1" ai-chat-rl-messages))
       (should (equal (ai-chat-test-disk file) "A\nb\n")))))
 
 ;;;; 11.4 ai-chat.el

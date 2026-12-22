@@ -526,7 +526,7 @@ is undecided.")
           (should (equal (ai-chat-test-disk other) other-text))
           (should-not (ai-chat-review-list-files))
           (should-not (ai-chat-hook-pending-files))
-          (should (ai-chat-rl--message-matching "2 of 2 files" ai-chat-rl-messages))
+          (should (ai-chat-rl--message-matching "Reviews [a-z ]+: 2 of 2" ai-chat-rl-messages))
           (should-not (ai-chat-rl--message-matching "still under review" ai-chat-rl-messages)))))))
 
 (ert-deftest ai-chat-rl-test-end-all-decided-hunks-count-for-finish ()
@@ -554,13 +554,13 @@ is undecided.")
       (should (equal (ai-chat-review-list-files) (sort (list file other) #'string<)))
       (should (ai-chat-hook--review-buffer file))
       (should (ai-chat-hook--review-buffer other))
-      (should-not (ai-chat-rl--message-matching " of 2 files" ai-chat-rl-messages)))))
+      (should-not (ai-chat-rl--message-matching "Reviews [a-z ]+: [0-9] of 2" ai-chat-rl-messages)))))
 
 (ert-deftest ai-chat-rl-test-end-all-names-the-way-and-count-in-the-question ()
   (ai-chat-rl-with-two-files
     (setq answer nil)
     (ai-chat-review-list-keep-all)
-    (should (equal (car asked) "Reject every change of all 2 files under review? "))))
+    (should (equal (car asked) "Reject every change in every file under review (2)? "))))
 
 (ert-deftest ai-chat-rl-test-end-all-leaves-the-file-the-agent-is-writing ()
   "A file with a call in flight stays, with the reason in the message; the rest end."
@@ -578,9 +578,9 @@ is undecided.")
           (should (equal (ai-chat-review-list-files) (list file)))
           (should (gethash file ai-chat-hook--batches))
           (should-not (gethash other ai-chat-hook--batches))
-          (let ((done (ai-chat-rl--message-matching "1 of 2 files" ai-chat-rl-messages)))
+          (let ((done (ai-chat-rl--message-matching "1 of 2" ai-chat-rl-messages)))
             (should done)
-            (should (string-match-p "Take every change of: 1 of 2 files" done))
+            (should (string-match-p "Reviews taken whole: 1 of 2" done))
             (should (string-match-p (regexp-quote (file-name-nondirectory file)) done))
             (should (string-match-p (regexp-quote (format ai-chat-hook-busy-reason
                                                           "Claude's change"
