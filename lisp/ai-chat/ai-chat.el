@@ -564,14 +564,24 @@ See `ai-chat-turn-done-message'."
   "Start a chat with BACKEND in the current project and return its buffer.
 STRATEGY says what to do about earlier conversations, as
 `agent-shell-session-strategy' does; `ai-chat-session-strategy' by default."
-  (let* ((default-directory (ai-chat--project-root))
-         (agent-shell-display-action ai-chat-display-action)
-         (agent-shell-session-strategy (or strategy ai-chat-session-strategy))
-         (buffer (progn (ai-chat--warn-if-remote default-directory)
-                        (agent-shell-start :config (ai-chat--config backend)))))
+  (let ((buffer (ai-chat--start-agent-shell
+                 (ai-chat--project-root) (ai-chat--config backend)
+                 (or strategy ai-chat-session-strategy))))
     (ai-chat--setup buffer backend)
     (ai-chat--watch-turns buffer)
     buffer))
+
+(defun ai-chat--start-agent-shell (directory config strategy)
+  "Start `agent-shell' with CONFIG in DIRECTORY and STRATEGY; return its buffer.
+It starts from a temporary buffer: a chat keeps its own local value of
+`agent-shell-session-strategy', so binding it from within a chat would
+not reach the new one."
+  (ai-chat--warn-if-remote directory)
+  (with-temp-buffer
+    (let ((default-directory directory)
+          (agent-shell-display-action ai-chat-display-action)
+          (agent-shell-session-strategy strategy))
+      (agent-shell-start :config config))))
 
 (defun ai-chat--read-backend (prompt)
   "Read a backend name with PROMPT, offering the last one used first."

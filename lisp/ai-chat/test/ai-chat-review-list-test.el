@@ -863,6 +863,35 @@ is undecided.")
         (ai-chat--start 'claude))
       (should (equal (reverse log) '(warning start))))))
 
+;; A chat keeps its own local `agent-shell-session-strategy'.  Starting a
+;; chat from within one must still give the new chat the strategy asked
+;; for, as seen from a buffer made while starting.
+(ert-deftest ai-chat-rl-test-start-from-a-chat-uses-the-strategy-asked-for ()
+  (ai-chat-command-test-with-stubs
+    (let ((chat (ai-chat-command-test--make-buffer "started"))
+          (from (ai-chat-command-test--make-buffer "old chat"))
+          (project (file-name-as-directory root))
+          seen)
+      (with-current-buffer from
+        (setq-local agent-shell-session-strategy 'prompt)
+        (setq-local agent-shell-display-action '(local-action))
+        (cl-letf (((symbol-function 'ai-chat--start) ai-chat-rl--real-start)
+                  ((symbol-function 'ai-chat--project-root) (lambda () project))
+                  ((symbol-function 'ai-chat--config) (lambda (_backend) 'config))
+                  ((symbol-function 'agent-shell-start)
+                   (lambda (&rest _)
+                     (with-temp-buffer
+                       (setq seen (list agent-shell-session-strategy
+                                        agent-shell-display-action
+                                        default-directory)))
+                     chat))
+                  ((symbol-function 'ai-chat--setup) #'ignore)
+                  ((symbol-function 'agent-shell-subscribe-to) #'ignore))
+          (should (eq (ai-chat--start 'claude 'new) chat)))
+        ;; The old chat keeps its own values.
+        (should (eq agent-shell-session-strategy 'prompt)))
+      (should (equal seen (list 'new ai-chat-display-action project))))))
+
 ;; A file with no change waiting has no hunks.
 (ert-deftest ai-chat-rl-test-waiting-hunks-of-an-unknown-file ()
   (should (= (ai-chat-hook-waiting-hunks "/nonexistent/ai-chat-unknown") 0)))
