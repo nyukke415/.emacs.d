@@ -131,11 +131,10 @@ It is `run', or `ask' or `refuse' for a command that writes files, as
           ((eq ai-chat-hook-shell-writes 'ask) 'ask)
           (t 'refuse))))
 
-(defun ai-chat-hook-shell-refusal (adapter input)
-  "Return the hook output that stops the shell tool call INPUT, or nil.
-ADAPTER is that of the agent.  The output refuses the call or has the
-user asked, as `ai-chat-hook-shell-verdict' says."
-  (pcase (ai-chat-hook-shell-verdict adapter input)
+(defun ai-chat-hook-shell-output (adapter verdict)
+  "The hook output that carries out VERDICT on a shell call, or nil to let it run.
+ADAPTER is that of the agent; see `ai-chat-hook-shell-verdict'."
+  (pcase verdict
     ('ask (funcall (plist-get adapter :ask) ai-chat-hook-shell-ask-reason))
     ('refuse (funcall (plist-get adapter :deny) nil ai-chat-hook-shell-write-reason))))
 
@@ -177,15 +176,14 @@ nil), :command, :time (when it began) and :files (what
           (seq-filter #'ai-chat-hook--holds-file-p (buffer-list))))
 
 (defun ai-chat-hook-shell-call-began (adapter input)
-  "Note the open files as the tool call INPUT of ADAPTER's agent begins.
-Only for a shell command that runs, or may once the user allows it."
-  (when (memq (ai-chat-hook-shell-verdict adapter input) '(run ask))
-    (push (list :agent (plist-get adapter :name)
-                :id (funcall (plist-get adapter :call-id) input)
-                :command (ai-chat-hook-shell-command adapter input)
-                :time (float-time)
-                :files (ai-chat-hook--open-files))
-          ai-chat-hook--shell-calls)))
+  "Note the open files as the shell call INPUT of ADAPTER's agent begins.
+Not for a call that was refused, as it never runs."
+  (push (list :agent (plist-get adapter :name)
+              :id (funcall (plist-get adapter :call-id) input)
+              :command (ai-chat-hook-shell-command adapter input)
+              :time (float-time)
+              :files (ai-chat-hook--open-files))
+        ai-chat-hook--shell-calls))
 
 (defun ai-chat-hook--find-shell-call (agent id command)
   "Find the shell call of AGENT under way with ID, or with COMMAND if ID is nil."

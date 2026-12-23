@@ -747,21 +747,22 @@ only the files) CHANGE is nil."
         (cons change (and change (list (plist-get change :file)))))
     (cons nil (funcall (plist-get adapter :files) input))))
 
-(defun ai-chat-hook--review (agent directory)
-  "Answer the before-tool hook of AGENT in DIRECTORY.
+(defun ai-chat-hook--answer-shell-call (adapter input verdict directory)
+  "Answer in DIRECTORY for the shell call INPUT of ADAPTER's agent.
+VERDICT on it is that of `ai-chat-hook-shell-verdict'."
+  (unless (eq verdict 'refuse)
+    (ai-chat-hook-shell-call-began adapter input))
+  (ai-chat-hook--respond directory (ai-chat-hook-shell-output adapter verdict)))
+
+(defun ai-chat-hook--answer-edit (adapter input directory)
+  "Answer in DIRECTORY for the tool call INPUT of ADAPTER's agent.
 A file edit is reviewed as `ai-chat-hook-review-style' says."
-  (let* ((adapter (ai-chat-hook-adapter agent))
-         (input (ai-chat-hook--read-request directory))
-         (refusal (ai-chat-hook-shell-refusal adapter input))
-         (each (eq ai-chat-hook-review-style 'each))
-         (plan (and (not refusal) (ai-chat-hook--files-for adapter input each)))
+  (let* ((each (eq ai-chat-hook-review-style 'each))
+         (plan (ai-chat-hook--files-for adapter input each))
          (change (car plan))
          (files (cdr plan))
          (unavailable (seq-some #'ai-chat-hook--unavailable-reason files)))
-    (ai-chat-hook-shell-call-began adapter input)
     (cond
-     ;; A shell command that would change a file without a review.
-     (refusal (ai-chat-hook--respond directory refusal))
      ;; Not a file edit (or one `each' cannot show): the agent goes on as
      ;; it usually does.
      ((null files) (ai-chat-hook--respond directory nil))
@@ -769,6 +770,15 @@ A file edit is reviewed as `ai-chat-hook-review-style' says."
       (ai-chat-hook--respond directory (funcall (plist-get adapter :deny) change unavailable)))
      (each (ai-chat-hook--review-each adapter input change directory))
      (t (ai-chat-hook--let-through adapter files directory)))))
+
+(defun ai-chat-hook--review (agent directory)
+  "Answer the before-tool hook of AGENT in DIRECTORY."
+  (let* ((adapter (ai-chat-hook-adapter agent))
+         (input (ai-chat-hook--read-request directory))
+         (verdict (ai-chat-hook-shell-verdict adapter input)))
+    (if verdict
+        (ai-chat-hook--answer-shell-call adapter input verdict directory)
+      (ai-chat-hook--answer-edit adapter input directory))))
 
 ;;;###autoload
 (defun ai-chat-hook-request (agent directory &optional event)
