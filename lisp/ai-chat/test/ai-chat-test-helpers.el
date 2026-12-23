@@ -331,7 +331,7 @@ review left, T3."
   (format "call-%d" (cl-incf ai-chat-test--calls)))
 
 (defun ai-chat-test-hook (agent input &optional event)
-  "Run the hook of AGENT on INPUT (EVENT \"post\" after the call).
+  "Run the hook of AGENT on INPUT (EVENT \"post\" or \"failed\" after the call).
 Return the answer as an alist, `none' for an empty one, nil for no answer."
   (let ((directory (make-temp-file "ai-chat-test-hook" t)))
     (unwind-protect
@@ -339,8 +339,8 @@ Return the answer as an alist, `none' for an empty one, nil for no answer."
           (let ((coding-system-for-write 'utf-8-unix))
             (with-temp-file (expand-file-name "request.json" directory)
               (insert (json-serialize input))))
-          (if (equal event "post")
-              (ai-chat-hook--after agent directory)
+          (if event
+              (ai-chat-hook--after agent directory (equal event "failed"))
             (ai-chat-hook--review agent directory))
           (let ((response (expand-file-name "response.json" directory)))
             (and (file-exists-p response)
@@ -466,7 +466,8 @@ OLD is not in the file."
   (clrhash ai-chat-hook--batches)
   (clrhash ai-chat-hook--in-flight)
   (clrhash ai-chat-hook--notes)
-  (setq ai-chat-hook--review-notes nil))
+  (setq ai-chat-hook--review-notes nil
+        ai-chat-hook--shell-calls nil))
 
 ;;;; Calls that wait (the `each' style)
 

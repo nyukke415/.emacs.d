@@ -103,17 +103,30 @@ See `agent-shell-session-strategy'."
   :group 'ai-chat)
 
 (defcustom ai-chat-system-prompt
-  "The user reviews every file change in their editor before it is made. \
-Change files only with your file editing tools (such as Edit, Write or \
-apply_patch), never with shell commands that write files (such as \
-sed -i, perl -i, tee, or redirecting output into a file). When the \
+  "The user reviews every file change in their editor. Change files with \
+your file editing tools (such as Edit, Write or apply_patch). When the \
 user accepts only part of a change, keep what they kept."
   "Added to the agent's instructions in every ai-chat chat, or nil.
 It asks the agent to make file changes through the tools ai-chat can
-show for review.  Agents that take no extra instructions ignore it;
-`ai-chat-hook-shell-writes' says what to do with shell commands that
-write files anyway."
+show for review.  `ai-chat-shell-write-prompts' adds what to do about
+shell commands that write files.  Agents that take no extra
+instructions ignore both."
   :type '(choice string (const :tag "None" nil))
+  :group 'ai-chat)
+
+(defcustom ai-chat-shell-write-prompts
+  '((refuse . "Never change files with shell commands that write files \
+(such as sed -i, perl -i, tee, or redirecting output into a file).")
+    (ask . "When the user asks for a shell command that writes files (such \
+as sed -i), run it: they are asked to allow it first.")
+    (nil . "When the user asks for a shell command that writes files (such \
+as sed -i), you may run it."))
+  "What `ai-chat-system-prompt' is followed by, for each shell write policy.
+The keys are the values of `ai-chat-hook-shell-writes'.  The agent gets
+the one in force when its chat starts, and none when
+`ai-chat-system-prompt' is nil."
+  :type '(alist :key-type (choice (const refuse) (const ask) (const :tag "Let through" nil))
+                :value-type (choice string (const :tag "None" nil)))
   :group 'ai-chat)
 
 (defcustom ai-chat-mode-hook nil
@@ -458,6 +471,14 @@ ai-chat started Copilot."
   :hook 'copilot
   :prepare #'ai-chat--copilot-prepare)
 
+(defun ai-chat--instructions ()
+  "The instructions a chat started now gives its agent, or nil for none."
+  (when ai-chat-system-prompt
+    (string-join (delq nil (list ai-chat-system-prompt
+                                 (alist-get ai-chat-hook-shell-writes
+                                            ai-chat-shell-write-prompts)))
+                 " ")))
+
 (defun ai-chat--config (name)
   "Return the `agent-shell' configuration to start the backend NAME for ai-chat."
   (let* ((backend (ai-chat--backend name))
@@ -465,10 +486,10 @@ ai-chat started Copilot."
          (make-client (map-elt config :client-maker))
          (variable (plist-get backend :environment-variable))
          (prepare (or (plist-get backend :prepare) #'identity)))
-    (when ai-chat-system-prompt
+    (when-let* ((instructions (ai-chat--instructions)))
       (setq config (map-insert config :system-prompt
                                (string-join (delq nil (list (map-elt config :system-prompt)
-                                                            ai-chat-system-prompt))
+                                                            instructions))
                                             "\n\n"))))
     (funcall prepare
              (map-insert config :client-maker
@@ -1052,7 +1073,8 @@ next file under review, else the first here.  Changes left for later
 (defun ai-chat-shell-writes (policy)
   "Set what happens to shell commands that write files to POLICY.
 See `ai-chat-hook-shell-writes'.  Interactively, choose among refuse,
-ask and let through."
+ask and let through.  The instructions of a chat already started stay
+as they were (see `ai-chat-shell-write-prompts')."
   (interactive (list (ai-chat--read-choice ai-chat-shell-writes-prompt
                                             ai-chat--shell-write-choices
                                             ai-chat-hook-shell-writes)))

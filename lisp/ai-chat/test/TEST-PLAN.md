@@ -339,3 +339,82 @@ least one item.  No item is left untested; the real-git items (RL71,
 RL72) skip without `git`.  Not covered by design: the display of the
 list in a real window (`pop-to-buffer` is only selecting in `--batch`),
 and a second frame.  No package bug was found by these tests.
+
+## Part 12: files deleted by shell commands, and instructions
+
+Tests are in `ai-chat-shell-delete-test.el` (`ai-chat-sd-test-...`).
+The shell commands are real ones (`rm`, `mv`) run in a temporary
+directory between the pre and the post hook; a command that fails gets
+the failure hook.  Every case that uses the project layout also checks that
+the chat stays selected and that *Messages* holds no error.
+
+Covered before and not repeated: `ai-chat-event-test-e6-...` (one file,
+either agent, take and keep with the note; a failed command, whose hook
+leaves the notes waiting; gone before the command; unsaved changes; reviewing and pending-clean; calls
+forgotten), `ai-chat-test-instructions-follow-the-shell-write-policy`
+(wording per policy, nil prompt, empty alist) and
+`ai-chat-test-no-system-prompt`.
+
+### 12.1 Deletions (SPEC E6', 5.4)
+
+| Axis | Classes |
+| --- | --- |
+| CMD | one `rm`; several files; `mv` to a new name; `mv` over an open file; `rm -r`; delete and recreate; fails after deleting |
+| TEXT | plain; non-ASCII; CRLF; other coding; BOM; no final newline; empty |
+| BUF | plain; narrowed; read-only; unibyte; archive (`tar-mode`); symlink; indirect; killed or renamed during the call |
+| CALLS | one; two overlapping, either done first; no id; refused; two agents |
+| AFTER | take; keep; finish; partial; revert; kill; list; agent writes the file again |
+
+| ID | Checks | SPEC |
+| --- | --- | --- |
+| SD1 | one `rm` of three files: three reviews; take, keep, finish undecided; disk, buffers, notes | E6', 5.4 |
+| SD2 | `mv` then a new file: only the old name comes up | 5.4 |
+| SD3 | the command deletes and recreates: no deletion, the buffer shows the new text | E7 |
+| SD4 | `mv` over an open file: the source comes up, the target's buffer is reverted | E6', E7 |
+| SD5 | `rm -r`: nested files come up; keeping recreates the directories | 5.4 |
+| SD6 | a command that fails after deleting, either agent: the deletion comes up; what the user deletes after a call that ended, failed or was interrupted is not the agent's | E3, E6' |
+| SD7 | two overlapping calls, each order: one review, one note | E5, E6' |
+| SD8 | calls without an id: the deletion comes up | E4 |
+| SD9 | empty file: no review, told once, also with overlapping calls | 5.4 |
+| SD10 | keep restores byte for byte (non-ASCII, CRLF, EUC-JP, Shift_JIS, BOM, UTF-16, no final newline) | 5.4, 5.6 |
+| SD11 | the same after the buffer under review was killed and the change waits | U11 |
+| SD12 | keep restores the file mode (an executable script) | 5.4 |
+| SD13 | narrowed buffer: the whole text comes up and back | 5.4 |
+| SD14 | read-only buffer: keep restores, the buffer stays read-only | U16 |
+| SD15 | unibyte buffer: not reviewed, no error | E6' (text files) |
+| SD16 | `tar-mode` buffer: not reviewed, or keep restores the archive byte for byte | E6' (text files) |
+| SD17 | symlink removed; target of a visited symlink removed: keep gives the text back | E6' |
+| SD18 | indirect buffer: one review, keep restores | E6' |
+| SD19 | buffer killed during the call: nothing; renamed: comes up; visiting another, unsaved name: nothing | E6' |
+| SD20 | `revert-buffer` during the deletion review: the deletion is shown again | U12 |
+| SD21 | buffer killed during the review: listed, can be opened again and kept | U11, 5.5 |
+| SD22 | `each` style: comes up too; an edit of the file meanwhile is denied | E6', E1 |
+| SD23 | review list: rows; take and keep on a line; keep all | 5.5 |
+| SD24 | partly restored (kept, then lines removed): the note is the diff, not "restored" | 5.4, U9 |
+| SD25 | under review partly decided, then deleted: joins from the baseline | E6' |
+| SD26 | the agent's edit tool writes the file again during the deletion review: review from the original; same text ends it | E2 |
+| SD27 | policy `ask` / nil: a command that writes and deletes is noted and reviewed | E6, E6' |
+| SD28 | policy `refuse`: a refused command did not run, so a later deletion by the user is not the agent's | E6, E6' |
+| SD29 | two agents one after the other: titles and notes go to the right one | 3.5 |
+| SD30 | an interrupted command of one agent, then a deletion by the other: that of the other | 3.5 |
+| SD31 | a new file under review, then deleted by the agent: over, no message about an empty file | 5.4 |
+| SD32 | calls never said to be done are forgotten in the end | E3' |
+
+### 12.2 Instructions (scope: instructions at chat start)
+
+| ID | Checks |
+| --- | --- |
+| INS1 | each backend's configuration carries prompt and policy text |
+| INS2 | appended after the agent's own system prompt, separated by a blank line |
+| INS3 | fixed when the chat starts: changing the policy later changes nothing |
+| INS4 | a policy with no entry in the alist: the base prompt alone |
+
+Found by these tests and fixed since: SD5 and SD21 (`diff` ran in the
+removed directory), SD9 with overlapping calls (told twice), SD11
+(coding lost when the waiting change is opened again), SD12 (file mode
+lost), SD16 (the listing of an archive written over it), SD28 (a refused
+command was noted).
+
+Real agent (part 10, by hand): Copilot CLI, `rm` and `mv` of two open
+files, one kept and one taken; the next prompt carried the restored
+note.  Claude Code and Copilot CLI: `rm FILE && false` comes up too.

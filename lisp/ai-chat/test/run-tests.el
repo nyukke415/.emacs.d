@@ -10,6 +10,7 @@
 
 (require 'ai-chat-diff-test)
 (require 'ai-chat-event-test)
+(require 'ai-chat-shell-delete-test)
 (require 'ai-chat-update-test)
 (require 'ai-chat-shape-test)
 (require 'ai-chat-layout-test)

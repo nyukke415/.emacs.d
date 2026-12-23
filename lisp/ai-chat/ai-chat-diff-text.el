@@ -77,7 +77,9 @@ read as UTF-8."
             (with-temp-file old-file (insert old))
             (with-temp-file new-file (insert new)))
           (with-temp-buffer
-            (let ((coding-system-for-read 'utf-8-unix))
+            (let ((coding-system-for-read 'utf-8-unix)
+                  ;; The current directory may be gone.
+                  (default-directory temporary-file-directory))
               (apply #'call-process ai-chat-diff-program nil t nil "-a"
                      (append args (list old-file new-file))))
             (buffer-string)))

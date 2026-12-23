@@ -28,7 +28,9 @@
 ;; tools get.  This file tells such commands from harmless ones (a
 ;; redirection into a file, `sed -i', `tee', ...) and says what to do
 ;; about them: refuse, ask, or let them through
-;; (`ai-chat-hook-shell-writes').
+;; (`ai-chat-hook-shell-writes').  It also keeps track of the commands
+;; under way, so that ai-chat-hook.el can tell which open files one
+;; deleted.
 
 ;;; Code:
 
@@ -110,18 +112,106 @@ apart, so a `>' inside a string counts too."
       (seq-some (lambda (re) (string-match-p re command))
                 ai-chat-hook-file-writing-patterns)))
 
-(defun ai-chat-hook-shell-refusal (adapter input)
-  "Return the hook output for the shell tool call INPUT when it writes files.
-ADAPTER is that of the agent.  Return nil for any other call.  The
-output refuses or asks, as `ai-chat-hook-shell-writes' says."
-  (when-let* ((policy ai-chat-hook-shell-writes)
-              (shell (plist-get adapter :shell-command))
+(defun ai-chat-hook-shell-command (adapter input)
+  "The command line of the tool call INPUT of ADAPTER's agent, or nil.
+It is nil for a call that is not a shell command."
+  (when-let* ((shell (plist-get adapter :shell-command))
               (command (funcall shell input))
-              ((stringp command))
-              ((ai-chat-hook-file-writing-command-p command)))
-    (pcase policy
-      ('ask (funcall (plist-get adapter :ask) ai-chat-hook-shell-ask-reason))
-      (_ (funcall (plist-get adapter :deny) nil ai-chat-hook-shell-write-reason)))))
+              ((stringp command)))
+    command))
+
+(defun ai-chat-hook-shell-verdict (adapter input)
+  "What becomes of the shell tool call INPUT of ADAPTER's agent.
+It is `run', or `ask' or `refuse' for a command that writes files, as
+`ai-chat-hook-shell-writes' says; nil for a call that is no shell command."
+  (when-let* ((command (ai-chat-hook-shell-command adapter input)))
+    (cond ((not (and ai-chat-hook-shell-writes
+                     (ai-chat-hook-file-writing-command-p command)))
+           'run)
+          ((eq ai-chat-hook-shell-writes 'ask) 'ask)
+          (t 'refuse))))
+
+(defun ai-chat-hook-shell-refusal (adapter input)
+  "Return the hook output that stops the shell tool call INPUT, or nil.
+ADAPTER is that of the agent.  The output refuses the call or has the
+user asked, as `ai-chat-hook-shell-verdict' says."
+  (pcase (ai-chat-hook-shell-verdict adapter input)
+    ('ask (funcall (plist-get adapter :ask) ai-chat-hook-shell-ask-reason))
+    ('refuse (funcall (plist-get adapter :deny) nil ai-chat-hook-shell-write-reason))))
+
+;;;; Shell calls under way
+
+;; Which files a command deletes is known only by comparing: the files
+;; open in buffers are noted as it begins and looked at once it is done.
+
+(defcustom ai-chat-hook-no-text-modes '(archive-mode tar-mode hexl-mode)
+  "Major modes whose buffers do not hold the text of their file.
+A file shown in one is not reviewed when a shell command deletes it."
+  :type '(repeat function)
+  :group 'ai-chat-hook)
+
+(defconst ai-chat-hook--shell-call-lifetime (* 24 60 60)
+  "Seconds after which a shell call never said to be done is forgotten.
+That is one the user interrupted or did not allow.")
+
+(defvar ai-chat-hook--shell-calls nil
+  "Shell calls that began and are not known to be done, newest first.
+Each is a plist: :agent (an adapter name), :id (the tool call id, or
+nil), :command, :time (when it began) and :files (what
+`ai-chat-hook--open-files' returned then).")
+
+(defun ai-chat-hook--holds-file-p (buffer)
+  "Non-nil when the text of BUFFER is that of a local file as it is on disk."
+  (when-let* ((file (buffer-file-name buffer)))
+    (and (not (file-remote-p file))
+         (not (buffer-modified-p buffer))
+         ;; Bytes (an image, a PDF) have no lines to review.
+         (buffer-local-value 'enable-multibyte-characters buffer)
+         (not (with-current-buffer buffer (apply #'derived-mode-p ai-chat-hook-no-text-modes)))
+         (file-exists-p file)
+         (verify-visited-file-modtime buffer))))
+
+(defun ai-chat-hook--open-files ()
+  "The files open in buffers, as a list of (BUFFER . FILE-MODES)."
+  (mapcar (lambda (buffer) (cons buffer (file-modes (buffer-file-name buffer))))
+          (seq-filter #'ai-chat-hook--holds-file-p (buffer-list))))
+
+(defun ai-chat-hook-shell-call-began (adapter input)
+  "Note the open files as the tool call INPUT of ADAPTER's agent begins.
+Only for a shell command that runs, or may once the user allows it."
+  (when (memq (ai-chat-hook-shell-verdict adapter input) '(run ask))
+    (push (list :agent (plist-get adapter :name)
+                :id (funcall (plist-get adapter :call-id) input)
+                :command (ai-chat-hook-shell-command adapter input)
+                :time (float-time)
+                :files (ai-chat-hook--open-files))
+          ai-chat-hook--shell-calls)))
+
+(defun ai-chat-hook--find-shell-call (agent id command)
+  "Find the shell call of AGENT under way with ID, or with COMMAND if ID is nil."
+  (seq-find (lambda (call)
+              (and (eq (plist-get call :agent) agent)
+                   (equal (plist-get call :id) id)
+                   (or id (equal (plist-get call :command) command))))
+            ai-chat-hook--shell-calls))
+
+(defun ai-chat-hook--forget-shell-call (call)
+  "Forget CALL, along with any too old to be under way still."
+  (let ((oldest (- (float-time) ai-chat-hook--shell-call-lifetime)))
+    (setq ai-chat-hook--shell-calls
+          (seq-remove (lambda (other) (or (eq other call) (< (plist-get other :time) oldest)))
+                      ai-chat-hook--shell-calls))))
+
+(defun ai-chat-hook-shell-call-ended (adapter input)
+  "Return the noted shell call that ended, and forget it.
+INPUT is the hook input of ADAPTER's agent after the call.  Return nil
+for a call that was not noted."
+  (when-let* ((command (ai-chat-hook-shell-command adapter input))
+              (call (ai-chat-hook--find-shell-call
+                     (plist-get adapter :name)
+                     (funcall (plist-get adapter :call-id) input) command)))
+    (ai-chat-hook--forget-shell-call call)
+    call))
 
 (provide 'ai-chat-hook-shell)
 ;;; ai-chat-hook-shell.el ends here

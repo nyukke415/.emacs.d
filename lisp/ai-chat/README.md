@@ -116,9 +116,11 @@ input method is on:
 One request may change several files: each comes up for review in its
 own buffer, and `C-c C-n` goes on to the next file after the last
 hunk. A new file shows every line green; a deleted file shows every
-line red in an empty buffer, and keeping it writes the file back. An
-empty file made or deleted has no line to show: it is not reviewed, and
-the echo area says so (`ai-chat-hook-empty-file-messages`). When two
+line red in an empty buffer, and keeping it writes the file back. That
+includes a file a shell command (`rm`, `mv`) deletes while it is open in
+a buffer without unsaved changes; one that is not open is not noticed.
+An empty file made or deleted has no line to show: it is not reviewed,
+and the echo area says so (`ai-chat-hook-empty-file-messages`). When two
 agents change one file, their changes make one review, which belongs to
 the agent that began it: that agent hears what you left out.
 
@@ -134,15 +136,18 @@ change waiting (`ai-chat-review-changes` brings it back). Quitting Emacs
 asks first when changes are not reviewed. The exact behavior is
 specified in `SPEC.md`.
 
-Agents are asked to change files only with their file editing tools
+Agents are asked to change files with their file editing tools
 (`ai-chat-system-prompt`). A shell command that would write a file
 (`sed -i`, a redirection into a file, `tee`, ...) is, as
 `ai-chat-hook-shell-writes` says, stopped with a request to use the
 editing tool instead (`refuse`, the default), put to you as a permission
 prompt in the chat (`ask`), or left to the agent's mode (`nil`).
-`ai-chat-shell-writes` (`C-c a C-w`) switches it. Redirections into
-`/tmp` and `/dev` are allowed by default; where else a command may
-write without a review is `ai-chat-hook-harmless-write-targets`.
+`ai-chat-shell-writes` (`C-c a C-w`) switches it. What the agent is told
+about such commands follows the policy in force when its chat starts
+(`ai-chat-shell-write-prompts`); Copilot CLI takes no instructions, so
+only the hook holds it to the policy. Redirections into `/tmp` and
+`/dev` are allowed by default; where else a command may write without a
+review is `ai-chat-hook-harmless-write-targets`.
 
 ## How it works
 

@@ -236,7 +236,7 @@ error with the busy reason; nothing changes; once the call is over it ends."
     (ert-info ((symbol-name state))
       (ai-chat-rl-with-two-files
         (when (eq state 'waiting) (ai-chat-rl--leave-for-later file))
-        (puthash file (list :before "A\nb\nc\nD\n" :existed t :calls 1 :time (float-time))
+        (puthash file (list :calls 1 :time (float-time))
                  ai-chat-hook--in-flight)
         (ai-chat-rl-with-list
           (ai-chat-review-list)

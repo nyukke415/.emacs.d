@@ -171,11 +171,11 @@ change only."
     (let ((copilot (ai-chat-multi-test--hook-note 'copilot dir b))
           (claude (ai-chat-multi-test--prompt-notes claude-chat)))
       ;; Copilot's note shows its lines (X, Y), Claude's its own (B, C).
-      (should (string-match-p "\\+?X" copilot))
+      (should (string-match-p "^[-+ ]X" copilot))
       (should-not (string-match-p "[-+]B\\b" copilot))
       (should (= (length claude) 1))
       (should (string-match-p "-C" (car claude)))
-      (should-not (string-search "X" (car claude))))
+      (should-not (string-match-p "^[-+ ]X" (car claude))))
     (should-not ai-chat-hook--review-notes)))
 
 (provide 'ai-chat-multi-agent-test)

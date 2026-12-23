@@ -180,6 +180,20 @@ and are gone once the last one is killed."
       (when (server-running-p) (server-force-delete))
       (delete-file ai-chat-hook-copilot-file))))
 
+(ert-deftest ai-chat-test-instructions-follow-the-shell-write-policy ()
+  "Only the policy `refuse' forbids shell commands that write files."
+  (dolist (case '((refuse . "Never change files with shell") (ask . "asked to allow it")
+                  (nil . "you may run it")))
+    (let ((ai-chat-hook-shell-writes (car case)))
+      (should (string-match-p "file editing tools" (ai-chat--instructions)))
+      (should (string-match-p (cdr case) (ai-chat--instructions)))
+      (should (eq (and (string-match-p "Never" (ai-chat--instructions)) t)
+                  (eq (car case) 'refuse)))))
+  (let ((ai-chat-shell-write-prompts nil))
+    (should (equal (ai-chat--instructions) ai-chat-system-prompt)))
+  (let ((ai-chat-system-prompt nil))
+    (should-not (ai-chat--instructions))))
+
 (ert-deftest ai-chat-test-no-system-prompt ()
   (let ((ai-chat-system-prompt nil)
         (ai-chat-hook-copilot-file (make-temp-file "ai-chat-copilot-hooks" nil ".json")))

@@ -399,6 +399,11 @@ unsaved changes is refused, with the reason."
     (should (equal (map-elt before 'matcher) "Edit|Write|MultiEdit|Bash"))
     (should (equal (map-elt after 'matcher) "*"))
     (should (string-suffix-p " claude post" (map-elt (aref (map-elt after 'hooks) 0) 'command)))
+    (should (string-suffix-p " claude failed"
+                             (map-elt (aref (map-elt (aref (map-nested-elt
+                                                            settings '(hooks PostToolUseFailure)) 0)
+                                                     'hooks) 0)
+                                      'command)))
     (should (= (map-elt (aref (map-elt before 'hooks) 0) 'timeout) ai-chat-hook-timeout))))
 
 ;;;; H. Copilot CLI: more boundaries
@@ -593,6 +598,15 @@ Trimming quotes once reset the search and looped for ever."
                (ai-chat-hook-test-copilot "view" (json-serialize '((command . "echo x > f")))))))
 
 ;;;; J. After the call and refreshing
+
+(ert-deftest ai-chat-hook-test-a-failed-call-drops-its-note ()
+  "The note of a call that failed is neither given nor kept."
+  (ai-chat-hook-test-with-request copilot '((toolCallId . "call-1"))
+    (delete-file (expand-file-name "response.json" directory))
+    (puthash "call-1" "partly accepted" ai-chat-hook--notes)
+    (ai-chat-hook--after 'copilot directory t)
+    (should (equal (response) ""))
+    (should-not (gethash "call-1" ai-chat-hook--notes))))
 
 (ert-deftest ai-chat-hook-test-no-note-for-unknown-calls ()
   (ai-chat-hook-test-with-request copilot '((toolCallId . "never-seen"))

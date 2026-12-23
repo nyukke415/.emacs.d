@@ -228,7 +228,11 @@ nil.  Occurrences are counted without overlapping, as the agents do."
            (PostToolUse
             . [((matcher . "*")
                 (hooks . [((type . "command")
-                           (command . ,(ai-chat-hook--command "claude" "post")))]))])))))))
+                           (command . ,(ai-chat-hook--command "claude" "post")))]))])
+           (PostToolUseFailure
+            . [((matcher . "*")
+                (hooks . [((type . "command")
+                           (command . ,(ai-chat-hook--command "claude" "failed")))]))])))))))
 
 ;;;; Copilot CLI
 
@@ -450,7 +454,10 @@ edits go on at once."
               (timeoutSec . ,ai-chat-hook-timeout))])
          (postToolUse
           . [((type . "command")
-              (bash . ,(ai-chat-hook--command "copilot" "post")))]))))))
+              (bash . ,(ai-chat-hook--command "copilot" "post")))])
+         (postToolUseFailure
+          . [((type . "command")
+              (bash . ,(ai-chat-hook--command "copilot" "failed")))]))))))
 
 (defun ai-chat-hook-install-copilot-hook ()
   "Write `ai-chat-hook-copilot-file' unless it already has the right contents."

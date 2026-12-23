@@ -233,6 +233,109 @@ first, P = D after the last."
       (let ((ai-chat-hook-shell-writes (car case)))
         (should (equal (ai-chat-test-decision (ai-chat-test-hook 'claude input)) (cdr case)))))))
 
+;;;; E6: files deleted by a shell command
+
+(defun ai-chat-event-test--shell (command id &optional event agent)
+  "Run the hook for EVENT of the shell call ID of COMMAND by AGENT."
+  (if (eq agent 'copilot)
+      (ai-chat-test-hook 'copilot `((toolName . "bash") (toolCallId . ,id)
+                                    (toolArgs . ((command . ,command))))
+                         event)
+    (ai-chat-test-hook 'claude (ai-chat-test-claude-input "Bash" `((command . ,command)) id) event)))
+
+(ert-deftest ai-chat-event-test-e6-deleted-file-is-reviewed ()
+  "E6: an open file that a command deletes comes up as a deletion, for either agent;
+keeping it writes it back, taking it leaves it deleted."
+  (dolist (agent '(claude copilot))
+    (dolist (how '(take keep))
+      (ert-info ((format "%s %s" agent how))
+        (ai-chat-test-with-layout ai-chat-event-test-text
+          (ai-chat-event-test--shell "rm f" "sh" nil agent)
+          (delete-file file)
+          (ai-chat-event-test--shell "rm f" "sh" "post" agent)
+          (should (equal (ai-chat-event-test--original file) ai-chat-event-test-text))
+          (should (equal (ai-chat-event-test--buffer-text file) ""))
+          (should (equal (ai-chat-hook-pending-files) (list file)))
+          (ai-chat-diff-end how buffer)
+          (should (equal (ai-chat-hook-pending-files) nil))
+          (let ((notes (ai-chat-hook-take-notes agent (file-name-directory file))))
+            (if (eq how 'keep)
+                (progn
+                  (should (equal (ai-chat-test-disk file) ai-chat-event-test-text))
+                  (should (equal notes (list (format ai-chat-hook-restored-note file)))))
+              (should-not (file-exists-p file))
+              (should-not notes))))))))
+
+(ert-deftest ai-chat-event-test-e6-deleted-by-a-failed-command ()
+  "E6: a command that fails after deleting comes up too; the notes wait."
+  (ai-chat-test-with-layout ai-chat-event-test-text
+    (ai-chat-event-test--shell "rm f && false" "failed")
+    (delete-file file)
+    (push (list :file file :agent 'claude :text "waiting") ai-chat-hook--review-notes)
+    (should (eq (ai-chat-event-test--shell "rm f && false" "failed" "failed") 'none))
+    (should (equal (ai-chat-test-note-texts) '("waiting")))
+    (should (equal (ai-chat-event-test--original file) ai-chat-event-test-text))
+    (ai-chat-diff-end 'keep buffer)))
+
+(ert-deftest ai-chat-event-test-e3-failed-edit-is-over-at-once ()
+  "E3: an edit that failed leaves nothing in flight and nothing to review."
+  (ai-chat-test-with-layout ai-chat-event-test-text
+    (let ((input (ai-chat-test-claude-input
+                  "Edit" `((file_path . ,file) (old_string . "a\n") (new_string . "A\n")) "e")))
+      (should (equal (ai-chat-test-decision (ai-chat-test-hook 'claude input)) "allow"))
+      (should (ai-chat-hook--flight file))
+      (ai-chat-test-hook 'claude input "failed")
+      (should-not (ai-chat-hook--flight file))
+      (should-not (ai-chat-hook-pending-files)))))
+
+(ert-deftest ai-chat-event-test-e6-deleted-before-the-command ()
+  "E6: a file gone before the command began is not the agent's doing."
+  (ai-chat-test-with-layout ai-chat-event-test-text
+    (delete-file file)
+    (ai-chat-event-test--shell "ls" "sh")
+    (ai-chat-event-test--shell "ls" "sh" "post")
+    (should-not (ai-chat-hook-pending-files))
+    (should-not (ai-chat-diff-review-p buffer))))
+
+(ert-deftest ai-chat-event-test-e6-deleted-with-unsaved-changes ()
+  "E6: a buffer the user typed in is left alone when its file is deleted."
+  (ai-chat-test-with-layout ai-chat-event-test-text
+    (ai-chat-event-test--shell "rm f" "sh")
+    (ai-chat-event-test--type-unsaved file)
+    (delete-file file)
+    (ai-chat-event-test--shell "rm f" "sh" "post")
+    (should-not (ai-chat-hook-pending-files))
+    (should (equal (ai-chat-event-test--buffer-text file)
+                   (concat ai-chat-event-test-text "mine\n")))
+    (ai-chat-event-test--forget file)))
+
+(ert-deftest ai-chat-event-test-e6-deleted-during-a-review ()
+  "E6: under review or waiting, the deletion joins the change, from its baseline."
+  (dolist (state '(reviewing pending-clean))
+    (ert-info ((symbol-name state))
+      (ai-chat-test-with-layout ai-chat-event-test-text
+        (ai-chat-event-test--prepare state file buffer)
+        (ai-chat-event-test--shell "rm f" "sh")
+        (delete-file file)
+        (ai-chat-event-test--shell "rm f" "sh" "post")
+        (should (equal (ai-chat-event-test--original file) ai-chat-event-test-text))
+        (should (equal (ai-chat-event-test--buffer-text file) ""))
+        (ai-chat-diff-end 'keep (find-buffer-visiting file))
+        (should (equal (ai-chat-test-disk file) ai-chat-event-test-text))))))
+
+(ert-deftest ai-chat-event-test-e6-shell-calls-are-forgotten ()
+  "E6: a call that is done is not looked at again."
+  (ai-chat-test-with-layout ai-chat-event-test-text
+    (let (ai-chat-hook--shell-calls)
+      (ai-chat-event-test--shell "ls" "sh")
+      (should (= (length ai-chat-hook--shell-calls) 1))
+      (ai-chat-event-test--shell "ls" "sh" "post")
+      (should-not ai-chat-hook--shell-calls)
+      ;; What the user deletes later is not the agent's doing.
+      (delete-file file)
+      (ai-chat-event-test--shell "ls" "other" "post")
+      (should-not (ai-chat-hook-pending-files)))))
+
 ;;;; E7: F changed by something else
 
 (ert-deftest ai-chat-event-test-e7-idle-buffer-is-reverted-at-the-next-hook ()

@@ -120,6 +120,7 @@ text; typed text survives unless A' changes the same lines.
 | each, part taken | right after the call (post hook) | `ai-chat-hook-partial-note` |
 | each, rejected | in the deny answer | `ai-chat-hook-rejection-reason` |
 | batch, R ≠ A at settle | once: after the agent's next tool call in the same directory, or with the next prompt of a chat whose directory holds F, whichever comes first | `ai-chat-hook-review-note` with the diff A → R |
+| batch, F deleted by the agent, R = O | as above | `ai-chat-hook-restored-note` |
 | batch, R = A | nothing | |
 | unsaved B, or an `each` review shown | in the deny answer | `ai-chat-hook-unsaved-reason` / `-reviewing-reason` |
 
@@ -185,10 +186,12 @@ text; typed text survives unless A' changes the same lines.
 | **E1** edit call (pre hook) | allow | deny, unsaved reason | allow | allow | deny, unsaved reason | deny, reviewing reason |
 | **E2** call done, D changed | Reviewing: O = D before the call, P = D (W2) | | update (3.4) | Reviewing: O = baseline, P = D | | |
 | **E2'** call done, D unchanged | nothing | | nothing | nothing | | |
-| **E3** call failed (no post hook) | nothing; forgotten after `ai-chat-hook-call-timeout` | | nothing | nothing | | |
+| **E3** call failed (failure hook) | nothing; over at once, the notes wait for the next call | | nothing | nothing | | |
+| **E3'** call interrupted (no hook) | nothing; forgotten after `ai-chat-hook-call-timeout` | | nothing | nothing | | |
 | **E4** call without an id | as E1/E2: calls are told apart by file | | | | | |
 | **E5** two calls on F before either is done | as one edit: O = D before the first, P = D after the last | | | | | |
 | **E6** shell command that writes | per `ai-chat-hook-shell-writes` | | | | | |
+| **E6'** shell command that deletes F (`rm`, `mv`) | B clean: shown as a deletion (5.4), O = B's text; B none: nothing | nothing | update as E2 (P is empty) | B clean: shown as a deletion, O = baseline | | review unaffected |
 | **E7** F changed by something else | B reverted at the next hook or by auto-revert | as Emacs does | update as E2 (3.4), at the next hook or when finishing | when shown, P = D | | review unaffected |
 | **E8** F deleted by something else | as Emacs does | | update as E2 (P is empty) | shown as a deletion (5.4) | | the agent's call fails |
 | **E9** one call edits several files (Copilot apply_patch with several files, deletes, moves) | E1: allow when every file may be edited, else deny with the first reason; E2: each file as on its own, in the order of the patch | | | | | each style: not reviewed, the agent asks as usual |
@@ -227,7 +230,24 @@ text; typed text survives unless A' changes the same lines.
   shows an empty file whose one unit holds every original line, red,
   above nothing.  Taking it leaves the file deleted and kills B;
   keeping it writes the file back.  A Move is a deletion of the old
-  name and a new file under the new name, reviewed apart.
+  name and a new file under the new name, reviewed apart.  When R is
+  the original, the agent is told that the file is back
+  (`ai-chat-hook-restored-note`) rather than shown a diff.  A file put
+  back has the coding and the file mode it had.
+- **Deleted by a shell command** (`rm`, `mv`, `rm -r`): the command does
+  not say which files it deletes, so the files open in buffers are
+  noted when a command that runs, or may run (`ask`), begins.  Those
+  gone when it is done or has failed come up as deleted files, in both
+  styles.  Noted are local files whose buffer has their text as it is
+  on disk: no unsaved changes, no bytes (an image), no listing
+  (`ai-chat-hook-no-text-modes`).
+  - The deletion is that of the agent whose call ended.  With two agents
+    running commands at once it may be the other's.
+  - Not told apart: what the user or another program deletes while the
+    command runs.  Not noticed: a file open in no buffer, the new name
+    of a `mv`, what a command in the background deletes after its hook,
+    and what an interrupted command deleted.
+  - A symbolic link put back is a file with the text.
 - An empty file made or deleted has no line to show, so it is not
   reviewed: it stays as the agent left it, and the echo area says so
   (`ai-chat-hook-empty-file-messages`).
@@ -275,8 +295,8 @@ Files are read and written in the coding system Emacs detects for them.
 
 Out of scope, documented: shell commands that write in ways the
 patterns do not catch (`rm`, `mv`, `cp`, `git checkout`, scripts) —
-their changes come in as E7; several agents editing the same file at
-once.
+their changes come in as E7, and the deletion of an open file as E6';
+several agents editing the same file at once.
 
 Settled details:
 
@@ -303,5 +323,9 @@ Settled details:
   A TCP server is reached by its server file.  When the server the
   agent was given has stopped, sending to the chat warns that edits are
   not reviewed until the chat starts again.
+- The instructions an agent gets when its chat starts
+  (`ai-chat-system-prompt`) end with those for the policy then in force
+  (`ai-chat-shell-write-prompts`).  An agent that takes none (Copilot
+  CLI) is held to the policy by the hook alone.
 - Prompts with a default (review style, shell writes) keep the current
   value on an empty answer.

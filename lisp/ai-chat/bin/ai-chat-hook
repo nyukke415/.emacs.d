@@ -1,12 +1,13 @@
 #!/bin/sh
-# ai-chat-hook AGENT [post]
+# ai-chat-hook AGENT [post|failed]
 #
 # Run by an AI agent's tool hooks (see ai-chat-hook.el).  Hands the tool
 # call, read as JSON on stdin, to the Emacs that started the agent and
 # prints Emacs's answer as JSON on stdout.  Before a call, the answer
 # comes once the user has reviewed the change; after a call ("post"),
-# it may add a note to the call's result.  An empty answer lets the
-# agent go on as usual.
+# it may add a note to the call's result; after one that failed
+# ("failed"), it is empty.  An empty answer lets the agent go on as
+# usual.
 #
 # This script waits until Emacs has written its answer, however long
 # that takes (it stops only if that Emacs goes away); how long the agent
